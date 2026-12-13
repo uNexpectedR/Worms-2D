@@ -67,9 +67,32 @@ int defaultInput(const std::string& inputJson) {
 }
 
 int parseTeam(const std::string& inputJson) {
-    if (inputJson.find("\"team\":0") != std::string::npos) return 0;
-    if (inputJson.find("\"team\":1") != std::string::npos) return 1;
-    return -1;
+    auto p = inputJson.find("\"team\":");
+    if (p == std::string::npos) return -1;
+    p += 7;
+    while (p < inputJson.size() && std::isspace(static_cast<unsigned char>(inputJson[p]))) p++;
+    if (p >= inputJson.size() || inputJson[p] < '0' || inputJson[p] > '9') return -1;
+    const int t = (int)std::strtol(inputJson.c_str() + p, nullptr, 10);
+    if (t < 0 || t >= kNTeams) return -1;
+    return t;
+}
+
+int parseTeams(const std::string& optionsJson, int fallback) {
+    auto read = [&](const char* key) -> int {
+        const std::string k = std::string("\"") + key + "\":";
+        auto p = optionsJson.find(k);
+        if (p == std::string::npos) return -1;
+        p += k.size();
+        while (p < optionsJson.size() && std::isspace(static_cast<unsigned char>(optionsJson[p]))) p++;
+        if (p >= optionsJson.size() || optionsJson[p] < '0' || optionsJson[p] > '9') return -1;
+        return (int)std::strtol(optionsJson.c_str() + p, nullptr, 10);
+    };
+    const int teams = read("teams");
+    if (teams >= 2) return clampi(teams, 2, kNTeams);
+    const int players = read("players");
+    if (players == 4) return 4;
+    if (players == 2) return 2;
+    return clampi(fallback, 2, kNTeams);
 }
 
 uint32_t parseSeed(const std::string& optionsJson, uint32_t fallback) {
@@ -150,6 +173,15 @@ const char* mapName(int m) {
     }
 }
 
+const char* teamName(int t) {
+    switch (t) {
+        case 1: return "Blue";
+        case 2: return "Green";
+        case 3: return "Yellow";
+        default: return "Red";
+    }
+}
+
 namespace {
 int weaponRadius(int w) {
     switch (w) {
@@ -208,7 +240,7 @@ void Game::rollTurnTimer(uint32_t mixv) {
     turnTimer_ = kTurnMin + (int)(mixv % (uint32_t)(kTurnMax - kTurnMin + 1));
 }
 
-void Game::reset(uint32_t s, bool practice, int mapId) {
+void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
     seed = s ? s : 1u;
     tick_ = 0;
     lastInput_ = kNone;
@@ -224,6 +256,7 @@ void Game::reset(uint32_t s, bool practice, int mapId) {
     won_ = false;
     winningTeam_ = -1;
     practice_ = practice;
+    nTeams_ = practice ? 2 : clampi(nTeams, 2, kNTeams);
     mapId_ = clampi(mapId, 0, kNMaps - 1);
     pendingStrike_ = 0;
     strikeX_ = 0;
@@ -282,29 +315,31 @@ void Game::reset(uint32_t s, bool practice, int mapId) {
     wind_ = kWindMin + (kWindMax - kWindMin) * ((rnd() & 1023) / 1023.f);
     rollTurnTimer(rnd());
 
-    const int perTeam = 2 + (int)(rnd() % 2);  // 2 or 3
+    const int perTeam = nTeams_ >= 4 ? 1 : (2 + (int)(rnd() % 2));  // 1 each in 4P; 2 or 3 in 2P
     auto place = [&](int team, int slot) {
         Worm w;
         w.id = nextId_++;
         w.team = team;
         w.hp = kHp;
         w.aim = 0.15f;
-        w.facing = team == 0 ? 1 : -1;
+        w.facing = team < (nTeams_ + 1) / 2 ? 1 : -1;
         w.alive = true;
-        const int band0 = team == 0 ? 40 : kW / 2 + 40;
-        const int band1 = team == 0 ? kW / 2 - 40 : kW - 40;
+        const int bandW = kW / nTeams_;
+        const int band0 = team * bandW + 24;
+        const int band1 = (team + 1) * bandW - 24;
         const int span = std::max(20, band1 - band0);
         w.x = (float)(band0 + (span * (slot + 1)) / (perTeam + 1));
         w.y = (float)surfaceY((int)w.x);
         w.grounded = true;
         if (w.y >= kWaterY) {
-            w.x = team == 0 ? 80.f : (float)(kW - 80);
+            w.x = (float)clampi(band0 + span / 2, 24, kW - 24);
             w.y = (float)surfaceY((int)w.x);
         }
         worms_.push_back(w);
     };
-    for (int i = 0; i < perTeam; i++) place(0, i);
-    for (int i = 0; i < perTeam; i++) place(1, i);
+    for (int team = 0; team < nTeams_; team++) {
+        for (int i = 0; i < perTeam; i++) place(team, i);
+    }
     activeWorm_ = 0;
     for (int i = 0; i < (int)worms_.size(); i++) {
         if (worms_[(size_t)i].team == 0 && worms_[(size_t)i].alive) { activeWorm_ = i; break; }
@@ -505,8 +540,8 @@ void Game::nextTurn() {
     const int n = (int)worms_.size();
     if (n == 0) return;
     const int start = activeWorm_;
-    int team = 1 - activeTeam_;
-    for (int pass = 0; pass < 2; pass++) {
+    int team = (activeTeam_ + 1) % nTeams_;
+    for (int pass = 0; pass < nTeams_; pass++) {
         for (int i = 1; i <= n; i++) {
             const int idx = (start + i) % n;
             if (worms_[(size_t)idx].alive && worms_[(size_t)idx].team == team) {
@@ -515,24 +550,27 @@ void Game::nextTurn() {
                 return;
             }
         }
-        team = 1 - team;
+        team = (team + 1) % nTeams_;
     }
 }
 
 void Game::checkWin() {
-    bool t0 = false, t1 = false;
+    bool live[kNTeams] = {};
+    int nLive = 0, last = -1;
     for (const auto& w : worms_) {
         if (!w.alive) continue;
-        if (w.team == 0) t0 = true;
-        else t1 = true;
+        const int t = clampi(w.team, 0, kNTeams - 1);
+        if (!live[t]) {
+            live[t] = true;
+            nLive++;
+            last = t;
+        }
     }
-    if (!t0 || !t1) {
+    if (nLive <= 1) {
         over_ = true;
-        if (t0 && !t1) winningTeam_ = 0;
-        else if (t1 && !t0) winningTeam_ = 1;
-        else winningTeam_ = -1;
+        winningTeam_ = nLive == 1 ? last : -1;
         won_ = winningTeam_ >= 0;
-        why_ = winningTeam_ < 0 ? "draw" : (winningTeam_ == 0 ? "Red wins" : "Blue wins");
+        why_ = winningTeam_ < 0 ? std::string("draw") : (std::string(teamName(winningTeam_)) + " wins");
         int hp = 0;
         for (const auto& w : worms_) if (w.alive && w.team == winningTeam_) hp += w.hp;
         lastScore_ = winningTeam_ < 0 ? 0 : hp;
@@ -669,6 +707,7 @@ std::string Game::pictureJson() const {
       << ",\"weaponName\":\"" << weaponName(weapon_) << "\""
       << ",\"map\":" << mapId_
       << ",\"mapName\":\"" << mapName(mapId_) << "\""
+      << ",\"nTeams\":" << nTeams_
       << ",\"heights\":[";
     for (int x = 0; x < kW; x++) {
         if (x) o << ",";

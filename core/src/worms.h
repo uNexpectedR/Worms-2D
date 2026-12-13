@@ -38,6 +38,7 @@ constexpr int kFirePunch = 3;
 constexpr int kAirStrike = 4;
 constexpr int kHolyGrenade = 5;
 constexpr int kNMaps = 5;
+constexpr int kNTeams = 4;
 
 // JSON {left,right,up,down,fire,weapon} -> bits. weapon true = cycle; 0–5 = set.
 constexpr int kNone = 0;
@@ -96,6 +97,7 @@ struct Game {
     bool won_ = false;  // team 0 still standing (GameShell boolean)
     int winningTeam_ = -1;
     bool practice_ = false;
+    int nTeams_ = 2;
     int mapId_ = 0;
     int pendingStrike_ = 0;
     float strikeX_ = 0;
@@ -106,7 +108,7 @@ struct Game {
     std::string why_;
     int nextId_ = 1;
 
-    void reset(uint32_t seed, bool practice, int mapId = 0);
+    void reset(uint32_t seed, bool practice, int mapId = 0, int nTeams = 2);
     void step(int input);
     int64_t tick() const { return tick_; }
     std::string pictureJson() const;  // extra fields (no wrapping { } ok — full object)
@@ -138,7 +140,9 @@ std::string parseJsonString(const std::string& j, const char* key);
 std::string sanitizeRoom(const std::string& raw);
 uint32_t seedFromRoom(const std::string& room);
 int parseMap(const std::string& optionsJson);
+int parseTeams(const std::string& optionsJson, int fallback);
 const char* weaponName(int w);
 const char* mapName(int m);
+const char* teamName(int t);
 
 }

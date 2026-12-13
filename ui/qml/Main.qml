@@ -12,12 +12,11 @@ GameShell {
     focus: true
     coreName: "worms_core"
     title: "Worms"
-    blurb: "1P vs AI, 2P hot-seat on one keyboard, or an Online Match on a Logos Delivery room. Hold fire to charge."
+    blurb: "1P vs AI, 2P or 4P hot-seat on one keyboard, or an Online Match on a Logos Delivery room. Hold fire to charge."
     help: "←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle · 1 Bazooka 2 Grenade 3 Shotgun 4 Punch 5 Airstrike 6 Holy · P pause · Esc give up"
     panelWidth: 280
     wonText: function (f) {
-        const t = (f && f.winningTeam === 1) ? "Blue" : "Red"
-        return t + " wins"
+        return root.teamName(f && f.winningTeam) + " wins"
     }
     whyText: function (f) { return (f && f.why) ? f.why : "Match over." }
     Component.onCompleted: root.forceActiveFocus()
@@ -55,6 +54,15 @@ GameShell {
         if (root.pickMap < 0) return "random"
         return root.pickMap
     }
+    function teamName(t) {
+        return ["Red", "Blue", "Green", "Yellow"][t] || "Red"
+    }
+    function teamColor(t) {
+        return ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f"][t] || "#e74c3c"
+    }
+    function teamTint(t) {
+        return ["#ffe566", "#9ad8ff", "#9dffb0", "#fff4a8"][t] || "#ffe566"
+    }
     function startWith(opts) {
         root.forceActiveFocus()
         root.screen = "starting"; root.message = ""; root.fr = null; root.paused = false; root.posted = ""; root.postedNick = ""; root.claimSt = { state: "" }
@@ -73,10 +81,10 @@ GameShell {
     function startOnline(team) {
         const code = (roomCode.text || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32)
         if (!code) { root.message = "Need a room code."; return }
-        const t = team === 1 ? 1 : 0
+        const t = Math.max(0, Math.min(3, team | 0))
         root.onlineTeam = t
         root.showOnline = false
-        root.startWith({ room: code, team: t, map: root.mapPayload() })
+        root.startWith({ room: code, team: t, teams: 4, map: root.mapPayload() })
     }
     onActiveFocusChanged: if (!activeFocus) { kLeft = kRight = kUp = kDown = kFire = false; kWeapon = false }
     function key(e, down) {
@@ -418,7 +426,7 @@ GameShell {
         const facing = w.facing >= 0 ? 1 : -1
         const peach = live ? "#f3b39a" : "#7a7a7a"
         const pink = live ? "#e08a78" : "#5c5c5c"
-        const team = w.team === 0 ? "#e74c3c" : "#3498db"
+        const team = teamColor(w.team)
         ctx.save()
         ctx.translate(w.x, w.y + bob)
         if (!live) ctx.rotate(facing * 1.15)
@@ -548,7 +556,7 @@ GameShell {
         const ox = w.x + dx * 10
         const oy = w.y - 8 + dy * 10
         const wep = f.weapon || 0
-        const team = w.team === 0 ? "#ffe566" : "#9ad8ff"
+        const team = teamTint(w.team)
         const hs = f.heights || []
         const waterY = (f.height || 360) - 12
         const power = f.charging ? Math.max(0.1, Math.min(1, f.chargePower || 0.1)) : 0.55
@@ -657,31 +665,28 @@ GameShell {
         drawGrenade(ctx, tick * 0.38)
         ctx.restore()
     }
-    function drawHud(ctx, f, W, H, hp0, hp1, n0, n1) {
+    function drawHud(ctx, f, W, H, hp, n) {
         const y = H - 32
         ctx.fillStyle = "#d0101210"
         ctx.fillRect(0, y, W, 32)
         ctx.fillStyle = "#80ffffff"
         ctx.fillRect(0, y, W, 1)
-        const max0 = Math.max(1, n0 * 100)
-        const max1 = Math.max(1, n1 * 100)
-        ctx.fillStyle = "#3a1010"
-        ctx.fillRect(8, y + 8, 132, 10)
-        ctx.fillStyle = "#e74c3c"
-        ctx.fillRect(8, y + 8, 132 * Math.max(0, hp0) / max0, 10)
-        ctx.fillStyle = "#fff"
-        ctx.font = "bold 8px sans-serif"
-        ctx.fillText("RED " + hp0, 10, y + 16)
-        ctx.fillStyle = "#102030"
-        ctx.fillRect(W - 140, y + 8, 132, 10)
-        ctx.fillStyle = "#3498db"
-        ctx.fillRect(W - 140, y + 8, 132 * Math.max(0, hp1) / max1, 10)
-        ctx.fillStyle = "#fff"
-        ctx.textAlign = "right"
-        ctx.fillText("BLUE " + hp1, W - 10, y + 16)
-        ctx.textAlign = "start"
+        const teams = Math.max(2, Math.min(4, f.nTeams || 2))
+        const barW = teams >= 4 ? 56 : 132
+        for (let t = 0; t < teams; t++) {
+            const x = 8 + t * (barW + 6)
+            const max = Math.max(1, (n[t] || 0) * 100)
+            ctx.fillStyle = "#1a1a1a"
+            ctx.fillRect(x, y + 8, barW, 10)
+            ctx.fillStyle = teamColor(t)
+            ctx.fillRect(x, y + 8, barW * Math.max(0, hp[t] || 0) / max, 10)
+            ctx.fillStyle = "#fff"
+            ctx.font = "bold 8px sans-serif"
+            ctx.textAlign = "start"
+            ctx.fillText(teamName(t).slice(0, 1) + " " + (hp[t] || 0), x + 2, y + 16)
+        }
         const sec = Math.max(0, Math.ceil((f.turnTimer || 0) / 30))
-        const team = f.activeTeam === 1 ? "Blue" : "Red"
+        const team = teamName(f.activeTeam)
         ctx.fillStyle = "#f0f6f0"
         ctx.font = "bold 9px sans-serif"
         ctx.textAlign = "center"
@@ -768,11 +773,12 @@ GameShell {
             }
             ctx.globalAlpha = 1
             const worms = f.worms || []
-            let hp0 = 0, hp1 = 0, n0 = 0, n1 = 0
+            const hp = [0, 0, 0, 0]
+            const n = [0, 0, 0, 0]
             for (let i = 0; i < worms.length; i++) {
                 const w = worms[i]
-                if (w.team === 0) { n0++; hp0 += Math.max(0, w.hp) }
-                else { n1++; hp1 += Math.max(0, w.hp) }
+                const t = Math.max(0, Math.min(3, w.team | 0))
+                n[t]++; hp[t] += Math.max(0, w.hp)
             }
             for (let i = 0; i < worms.length; i++) {
                 if (!worms[i].alive) root.drawWorm(ctx, worms[i], f, tick)
@@ -831,7 +837,7 @@ GameShell {
             }
             ctx.globalAlpha = 1
             ctx.textAlign = "start"
-            root.drawHud(ctx, f, W, H, hp0, hp1, n0, n1)
+            root.drawHud(ctx, f, W, H, hp, n)
             ctx.restore()
         }
     }
@@ -860,8 +866,7 @@ GameShell {
                 font.bold: true
                 text: {
                     const t = root.fr && root.fr.winningTeam
-                    if (t === 0) return "Red wins"
-                    if (t === 1) return "Blue wins"
+                    if (t === 0 || t === 1 || t === 2 || t === 3) return root.teamName(t) + " wins"
                     return (root.fr && root.fr.why) ? root.fr.why : "Match over"
                 }
             }
@@ -928,7 +933,7 @@ GameShell {
                     horizontalAlignment: Text.AlignHCenter
                     color: "#e8efe9"
                     font.pixelSize: 13
-                    text: root.screen === "starting" ? "Starting…" : (root.message ? root.message : "Pick a map and a mode. Online Match publishes your team's inputs on Logos Delivery.")
+                    text: root.screen === "starting" ? "Starting…" : (root.message ? root.message : "Pick a map and a mode. 1P and 2P stay two teams. 4P and Online are Red/Blue/Green/Yellow.")
                 }
                 Text {
                     width: parent.width
@@ -970,6 +975,12 @@ GameShell {
                 }
                 LogosButton {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    text: "4P Hot-Seat"
+                    enabled: root.screen === "start"
+                    onClicked: { root.showOnline = false; root.onlineTeam = -1; root.startWith({ teams: 4, map: root.mapPayload() }) }
+                }
+                LogosButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
                     text: "Online Match (Room Code)"
                     enabled: root.screen === "start"
                     onClicked: root.showOnline = true
@@ -991,10 +1002,10 @@ GameShell {
                         wrapMode: Text.Wrap
                         color: "#c8d4cc"
                         font.pixelSize: 12
-                        text: "Same room code + one Red and one Blue. Topic /gk-worms/1/room/{code}/json. Needs delivery_module on the host. 1P and 2P stay local."
+                        text: "Same room code, join as one of four colors (teams 0–3). Topic /gk-worms/1/room/{code}/json. Needs delivery_module on the host. 1P and 2P stay local."
                     }
-                    Row {
-                        anchors.horizontalCenter: parent.horizontalCenter
+                    Flow {
+                        width: parent.width
                         spacing: 8
                         LogosButton {
                             text: "Join as Red"
@@ -1005,6 +1016,16 @@ GameShell {
                             text: "Join as Blue"
                             enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
                             onClicked: root.startOnline(1)
+                        }
+                        LogosButton {
+                            text: "Join as Green"
+                            enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
+                            onClicked: root.startOnline(2)
+                        }
+                        LogosButton {
+                            text: "Join as Yellow"
+                            enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
+                            onClicked: root.startOnline(3)
                         }
                     }
                 }

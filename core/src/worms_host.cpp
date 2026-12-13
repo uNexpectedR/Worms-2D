@@ -93,11 +93,14 @@ std::string Host::newGame(const std::string& optionsJson) {
             return err(why.empty() ? "delivery join failed" : why);
         }
         room_ = room;
-        localTeam_ = jsonInt(optionsJson, "team", 0) == 1 ? 1 : 0;
+        const int nTeams = parseTeams(optionsJson, 4);
+        localTeam_ = jsonInt(optionsJson, "team", 0);
+        if (localTeam_ < 0) localTeam_ = 0;
+        if (localTeam_ >= nTeams) localTeam_ = nTeams - 1;
         if (!seed) seed = seedFromRoom(room);
         int mapId = parseMap(optionsJson);
         if (mapId < 0) mapId = (int)(seed % (uint32_t)kNMaps);
-        live_.reset(seed, false, mapId);
+        live_.reset(seed, false, mapId, nTeams);
         liveId_ = "w" + std::to_string(nextId_++);
         liveOk_ = true;
         std::ostringstream o;
@@ -123,7 +126,8 @@ std::string Host::newGame(const std::string& optionsJson) {
     if (!seed) seed = (uint32_t)(0x51EDu ^ (nextId_ * 0x9E3779B9u));
     int mapId = parseMap(optionsJson);
     if (mapId < 0) mapId = (int)(seed % (uint32_t)kNMaps);
-    live_.reset(seed, practice, mapId);
+    const int nTeams = practice ? 2 : parseTeams(optionsJson, 2);
+    live_.reset(seed, practice, mapId, nTeams);
     liveId_ = "w" + std::to_string(nextId_++);
     liveOk_ = true;
     std::ostringstream o;
