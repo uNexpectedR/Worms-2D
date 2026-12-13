@@ -12,7 +12,7 @@ GameShell {
     focus: true
     coreName: "worms_core"
     title: "Worms"
-    blurb: "Hot-seat two-player Worms, or Practice vs a simple Blue AI. Play is newGame({}); Practice is {practice:true}. Hold fire to charge."
+    blurb: "1P vs AI, 2P hot-seat on one keyboard, or an Online Match room when Delivery can carry turns. Hold fire to charge."
     help: "←→/AD walk · ↑↓ aim · Space charge/fire · Q bazooka · E grenade · P pause · Esc give up"
     panelWidth: 280
     wonText: function (f) {
@@ -44,6 +44,7 @@ GameShell {
     property bool kDown: false
     property bool kFire: false
     property var kWeapon: false
+    property bool showOnline: false
     onActiveFocusChanged: if (!activeFocus) { kLeft = kRight = kUp = kDown = kFire = false; kWeapon = false }
     function key(e, down) {
         const k = e.key
@@ -641,6 +642,98 @@ GameShell {
                 LogosButton {
                     text: "New Match"
                     onClicked: root.start(false)
+                }
+            }
+        }
+    }
+
+    // Covers GameShell's stock Play/Practice start (stage is hidden on "start").
+    // 1P / 2P use GameShell.start; Online is documented, not a fake network path.
+    Item {
+        id: modeOverlay
+        parent: root
+        z: 400
+        anchors.fill: parent
+        visible: root.screen === "start" || root.screen === "starting"
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#4aa3d9" }
+                GradientStop { position: 0.55; color: "#7ec8ee" }
+                GradientStop { position: 1; color: "#1a3a22" }
+            }
+        }
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(parent.width - 48, 440)
+            height: modeCol.implicitHeight + 36
+            color: "#e0161c14"
+            radius: 12
+            border.color: "#48a832"
+            border.width: 2
+            Column {
+                id: modeCol
+                anchors.centerIn: parent
+                width: parent.width - 36
+                spacing: 10
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    color: "#ffe566"
+                    font.pixelSize: 28
+                    font.bold: true
+                    text: "Worms"
+                }
+                Text {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
+                    color: "#e8efe9"
+                    font.pixelSize: 13
+                    text: root.screen === "starting" ? "Starting…" : "Pick a mode. Online needs Logos Delivery on a room topic; this build does not wire it."
+                }
+                LogosButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "1P vs AI"
+                    enabled: root.screen === "start"
+                    onClicked: { root.showOnline = false; root.start(true) }
+                }
+                LogosButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "2P Hot-Seat"
+                    enabled: root.screen === "start"
+                    onClicked: { root.showOnline = false; root.start(false) }
+                }
+                LogosButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Online Match (Room Code)"
+                    enabled: root.screen === "start"
+                    onClicked: root.showOnline = true
+                }
+                Column {
+                    visible: root.showOnline
+                    width: parent.width
+                    spacing: 8
+                    TextField {
+                        id: roomCode
+                        width: parent.width
+                        placeholderText: "Room code"
+                        color: "#e8efe9"
+                        placeholderTextColor: "#6f7d72"
+                        background: Rectangle { color: "#1a201c"; border.color: "#2a332d"; radius: 4 }
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        color: "#e8b04a"
+                        font.pixelSize: 12
+                        text: "No match sync: gamekit GameShell only calls newGame(practice) and frame(gameId, input) on worms_core. Delivery is arcade chat + scores (delivery_module), not turns. See docs/online-room.md."
+                    }
+                    LogosButton {
+                        text: "Join room"
+                        enabled: false
+                    }
                 }
             }
         }
