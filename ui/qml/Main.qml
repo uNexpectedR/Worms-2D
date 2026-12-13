@@ -32,7 +32,11 @@ GameShell {
         }
     }
     keyFn: function (e, down) { return root.key(e, down) }
-    onFrame: function (f) { scr.requestPaint() }
+    onFrame: function (f) {
+        root.stepFx(f)
+        scr.requestPaint()
+    }
+    onStarted: root.resetFx()
 
     property bool kLeft: false
     property bool kRight: false
@@ -55,100 +59,541 @@ GameShell {
         return true
     }
 
+    property var hpSeen: ({})
+    property int fxCraters: 0
+    property var smoke: []
+    property var blasts: []
+    property var floats: []
+    property var lastProj: null
+    property var projDir: ({ dx: 1, dy: 0 })
+
+    function resetFx() {
+        root.hpSeen = ({})
+        root.fxCraters = 0
+        root.smoke = []
+        root.blasts = []
+        root.floats = []
+        root.lastProj = null
+        root.projDir = ({ dx: 1, dy: 0 })
+    }
+    function stepFx(f) {
+        const tick = f.tick || 0
+        const cr = f.craters || []
+        if (cr.length > root.fxCraters) {
+            const extra = []
+            for (let i = root.fxCraters; i < cr.length; i++)
+                extra.push({ x: cr[i].x, y: cr[i].y, r: cr[i].r, t: tick })
+            root.blasts = root.blasts.concat(extra)
+        }
+        root.fxCraters = cr.length
+        const worms = f.worms || []
+        const seen = root.hpSeen
+        const dmg = []
+        for (let i = 0; i < worms.length; i++) {
+            const w = worms[i]
+            const prev = seen[w.id]
+            if (prev !== undefined && w.hp < prev)
+                dmg.push({ x: w.x, y: w.y - 22, d: prev - w.hp, t: tick })
+            seen[w.id] = w.hp
+        }
+        if (dmg.length) root.floats = root.floats.concat(dmg)
+        const p = f.proj
+        if (p && p.active) {
+            if (p.weapon === 0) {
+                root.smoke = root.smoke.concat([{ x: p.x, y: p.y, t: tick }])
+                if (root.lastProj)
+                    root.projDir = { dx: p.x - root.lastProj.x, dy: p.y - root.lastProj.y }
+            }
+            root.lastProj = { x: p.x, y: p.y }
+        } else {
+            root.lastProj = null
+        }
+        const keep = tick - 48
+        root.smoke = root.smoke.filter(function (s) { return s.t > keep })
+        root.blasts = root.blasts.filter(function (b) { return tick - b.t < 22 })
+        root.floats = root.floats.filter(function (fl) { return tick - fl.t < 36 })
+    }
+    function oval(ctx, x, y, rx, ry) {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.scale(Math.max(0.05, rx), Math.max(0.05, ry))
+        ctx.beginPath()
+        ctx.arc(0, 0, 1, 0, 6.2832)
+        ctx.fill()
+        ctx.restore()
+    }
+    function ovalStroke(ctx, x, y, rx, ry) {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.scale(Math.max(0.05, rx), Math.max(0.05, ry))
+        ctx.beginPath()
+        ctx.arc(0, 0, 1, 0, 6.2832)
+        ctx.stroke()
+        ctx.restore()
+    }
+    function mul(s) {
+        return (Math.imul(s, 1664525) + 1013904223) >>> 0
+    }
+    function drawSky(ctx, W, H, tick) {
+        const g = ctx.createLinearGradient(0, 0, 0, H)
+        g.addColorStop(0, "#4aa3d9")
+        g.addColorStop(0.45, "#7ec8ee")
+        g.addColorStop(0.78, "#c5e7f7")
+        g.addColorStop(1, "#e8f4c8")
+        ctx.fillStyle = g
+        ctx.fillRect(0, 0, W, H)
+        const hills = [
+            { y: H * 0.62, a: 18, f: 0.012, p: 0.4, c: "#5b8fba" },
+            { y: H * 0.70, a: 14, f: 0.018, p: 1.7, c: "#4a7ea8" },
+            { y: H * 0.78, a: 10, f: 0.025, p: 0.2, c: "#3e6e96" }
+        ]
+        for (let h = 0; h < hills.length; h++) {
+            const hill = hills[h]
+            ctx.beginPath()
+            ctx.moveTo(0, H)
+            for (let x = 0; x <= W; x += 4)
+                ctx.lineTo(x, hill.y + Math.sin(x * hill.f + hill.p) * hill.a + Math.sin(x * hill.f * 2.3 + 1) * hill.a * 0.35)
+            ctx.lineTo(W, H)
+            ctx.closePath()
+            ctx.fillStyle = hill.c
+            ctx.fill()
+        }
+        const layers = [
+            { n: 4, sp: 0.18, y0: 28, sc: 1.0, a: 0.92 },
+            { n: 5, sp: 0.11, y0: 58, sc: 0.75, a: 0.75 },
+            { n: 4, sp: 0.06, y0: 88, sc: 0.55, a: 0.55 }
+        ]
+        for (let li = 0; li < layers.length; li++) {
+            const L = layers[li]
+            ctx.globalAlpha = L.a
+            for (let i = 0; i < L.n; i++) {
+                const span = W + 160
+                const x = ((i * 170 + tick * L.sp) % span) - 80
+                const y = L.y0 + ((i * 13) % 22)
+                ctx.fillStyle = "#f7fbff"
+                oval(ctx, x, y, 22 * L.sc, 10 * L.sc)
+                oval(ctx, x + 16 * L.sc, y + 2, 16 * L.sc, 8 * L.sc)
+                oval(ctx, x - 14 * L.sc, y + 3, 14 * L.sc, 7 * L.sc)
+            }
+        }
+        ctx.globalAlpha = 1
+    }
+    function terrainPath(ctx, hs, W, H) {
+        ctx.beginPath()
+        ctx.moveTo(0, H)
+        if (hs.length) {
+            ctx.lineTo(0, hs[0])
+            for (let x = 1; x < hs.length; x++) ctx.lineTo(x, hs[x])
+            ctx.lineTo(hs.length - 1, H)
+        }
+        ctx.closePath()
+    }
+    function drawTerrain(ctx, f, W, H) {
+        const hs = f.heights || []
+        terrainPath(ctx, hs, W, H)
+        const dirt = ctx.createLinearGradient(0, 0, 0, H)
+        dirt.addColorStop(0, "#7a5130")
+        dirt.addColorStop(0.35, "#6b4423")
+        dirt.addColorStop(1, "#4a2e16")
+        ctx.fillStyle = dirt
+        ctx.fill()
+        ctx.save()
+        terrainPath(ctx, hs, W, H)
+        ctx.clip()
+        for (let band = 0; band < 7; band++) {
+            ctx.fillStyle = band % 2 ? "#5c3a1d" : "#7a5330"
+            ctx.globalAlpha = 0.22
+            ctx.fillRect(0, 40 + band * 42, W, 10)
+        }
+        ctx.globalAlpha = 1
+        let s = (f.seed || 1) >>> 0
+        for (let i = 0; i < 90; i++) {
+            s = mul(s)
+            const x = s % W
+            s = mul(s)
+            const y = (s % H)
+            if (!hs.length || y < hs[Math.min(x, hs.length - 1)]) continue
+            ctx.fillStyle = (i % 3 === 0) ? "#8a6240" : "#523318"
+            ctx.globalAlpha = 0.45
+            oval(ctx, x, y, 1.6 + (i % 3), 1.1)
+        }
+        ctx.globalAlpha = 1
+        ctx.restore()
+        if (hs.length) {
+            ctx.beginPath()
+            ctx.moveTo(0, hs[0])
+            for (let x = 1; x < hs.length; x++) ctx.lineTo(x, hs[x])
+            ctx.strokeStyle = "#2c6a1c"
+            ctx.lineWidth = 6
+            ctx.lineJoin = "round"
+            ctx.stroke()
+            ctx.strokeStyle = "#48a832"
+            ctx.lineWidth = 3.2
+            ctx.stroke()
+        }
+        const craters = f.craters || []
+        ctx.globalCompositeOperation = "destination-out"
+        for (let i = 0; i < craters.length; i++) {
+            const c = craters[i]
+            ctx.beginPath()
+            ctx.arc(c.x, c.y, c.r, 0, 6.2832)
+            ctx.fill()
+        }
+        ctx.globalCompositeOperation = "destination-over"
+        const hole = ctx.createLinearGradient(0, 0, 0, H)
+        hole.addColorStop(0, "#4aa3d9")
+        hole.addColorStop(0.7, "#c5e7f7")
+        hole.addColorStop(1, "#e8f4c8")
+        ctx.fillStyle = hole
+        ctx.fillRect(0, 0, W, H)
+        ctx.globalCompositeOperation = "source-over"
+        for (let i = 0; i < craters.length; i++) {
+            const c = craters[i]
+            ctx.beginPath()
+            ctx.arc(c.x, c.y, c.r, 0, 6.2832)
+            ctx.strokeStyle = "#1a0c08"
+            ctx.lineWidth = 4.5
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(c.x, c.y, c.r - 1.6, 0, 6.2832)
+            ctx.strokeStyle = "#3a2210"
+            ctx.lineWidth = 2.2
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(c.x, c.y, Math.max(2, c.r - 3.4), 0, 6.2832)
+            ctx.strokeStyle = "#2a140c"
+            ctx.globalAlpha = 0.7
+            ctx.lineWidth = 1.4
+            ctx.stroke()
+            ctx.globalAlpha = 1
+        }
+    }
+    function drawWater(ctx, W, H, tick) {
+        const base = H - 18
+        ctx.beginPath()
+        ctx.moveTo(0, H)
+        for (let x = 0; x <= W; x += 2) {
+            const y = base + Math.sin(x * 0.09 + tick * 0.14) * 2.4 + Math.sin(x * 0.031 + tick * 0.07) * 1.4
+            ctx.lineTo(x, y)
+        }
+        ctx.lineTo(W, H)
+        ctx.closePath()
+        const wg = ctx.createLinearGradient(0, base - 6, 0, H)
+        wg.addColorStop(0, "#3aa0c8")
+        wg.addColorStop(0.35, "#1e6aa0")
+        wg.addColorStop(1, "#0d3a6a")
+        ctx.fillStyle = wg
+        ctx.fill()
+        ctx.beginPath()
+        for (let x = 0; x <= W; x += 3) {
+            const y = base + Math.sin(x * 0.09 + tick * 0.14) * 2.4 + Math.sin(x * 0.031 + tick * 0.07) * 1.4
+            if (x === 0) ctx.moveTo(x, y)
+            else ctx.lineTo(x, y)
+        }
+        ctx.strokeStyle = "#d7f3ff"
+        ctx.globalAlpha = 0.85
+        ctx.lineWidth = 1.6
+        ctx.stroke()
+        ctx.globalAlpha = 0.35
+        ctx.strokeStyle = "#8fd4f0"
+        ctx.beginPath()
+        for (let x = 0; x <= W; x += 4) {
+            const y = base + 5 + Math.sin(x * 0.07 + tick * 0.11 + 1.2) * 1.6
+            if (x === 0) ctx.moveTo(x, y)
+            else ctx.lineTo(x, y)
+        }
+        ctx.stroke()
+        ctx.globalAlpha = 1
+    }
+    function drawBazooka(ctx) {
+        ctx.fillStyle = "#4a3724"
+        ctx.fillRect(-2, -3.2, 16, 6.4)
+        ctx.fillStyle = "#2a2118"
+        ctx.fillRect(12, -2.4, 5, 4.8)
+        ctx.fillStyle = "#c45c2a"
+        ctx.fillRect(-4, -2.2, 4, 4.4)
+        ctx.fillStyle = "#1a140e"
+        ctx.fillRect(16, -1.4, 3, 2.8)
+        ctx.fillStyle = "#6a4a30"
+        ctx.fillRect(2, 2.8, 3.2, 4)
+    }
+    function drawGrenade(ctx, spin) {
+        ctx.rotate(spin)
+        ctx.fillStyle = "#3d9a4a"
+        oval(ctx, 0, 0, 4.4, 5.2)
+        ctx.strokeStyle = "#1e5a24"
+        ctx.lineWidth = 0.8
+        ovalStroke(ctx, 0, 0, 4.4, 5.2)
+        ctx.fillStyle = "#2a2a2a"
+        ctx.fillRect(-1.4, -7.2, 2.8, 2.4)
+        ctx.strokeStyle = "#c8c8c8"
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.arc(2.2, -7.6, 2.4, 0.2, 3.4)
+        ctx.stroke()
+    }
+    function drawWorm(ctx, w, f, tick) {
+        const live = !!w.alive
+        const bob = live ? Math.sin(tick * 0.21 + w.id * 1.7) * 1.15 : 0
+        const facing = w.facing >= 0 ? 1 : -1
+        const peach = live ? "#f3b39a" : "#7a7a7a"
+        const pink = live ? "#e08a78" : "#5c5c5c"
+        const team = w.team === 0 ? "#e74c3c" : "#3498db"
+        ctx.save()
+        ctx.translate(w.x, w.y + bob)
+        if (!live) ctx.rotate(facing * 1.15)
+        ctx.fillStyle = pink
+        oval(ctx, facing * -1.2, -5.2, 5.4, 4.2)
+        ctx.fillStyle = peach
+        oval(ctx, facing * 0.2, -9.6, 5.0, 4.0)
+        ctx.fillStyle = pink
+        oval(ctx, facing * 0.6, -14.2, 4.6, 4.4)
+        ctx.fillStyle = peach
+        oval(ctx, facing * 0.4, -19.2, 5.2, 5.4)
+        ctx.fillStyle = team
+        ctx.fillRect(-4.6, -22.4, 9.2, 2.6)
+        ctx.fillStyle = "#1a1a1a"
+        ctx.fillRect(-4.6, -23.2, 9.2, 1.1)
+        const eyeX = facing * 1.8
+        if (live) {
+            ctx.fillStyle = "#fff"
+            oval(ctx, eyeX, -20.2, 1.7, 1.9)
+            oval(ctx, eyeX + facing * 2.6, -20.0, 1.4, 1.6)
+            ctx.fillStyle = "#1a1a1a"
+            oval(ctx, eyeX + facing * 0.5, -20.2, 0.7, 0.8)
+            oval(ctx, eyeX + facing * 3.0, -20.0, 0.6, 0.7)
+        } else {
+            ctx.strokeStyle = "#2a2a2a"
+            ctx.lineWidth = 0.9
+            ctx.beginPath(); ctx.moveTo(eyeX - 1.4, -21.4); ctx.lineTo(eyeX + 1.4, -19); ctx.stroke()
+            ctx.beginPath(); ctx.moveTo(eyeX - 1.4, -19); ctx.lineTo(eyeX + 1.4, -21.4); ctx.stroke()
+        }
+        const active = live && f.activeWorm === w.id
+        if (active) {
+            const ang = Math.atan2(-Math.sin(w.aim), facing * Math.cos(w.aim))
+            ctx.save()
+            ctx.translate(facing * 5.5, -11.5)
+            ctx.rotate(ang)
+            ctx.fillStyle = peach
+            oval(ctx, -1, 0, 1.6, 1.6)
+            if ((f.weapon || 0) === 1) drawGrenade(ctx, tick * 0.02)
+            else drawBazooka(ctx)
+            ctx.restore()
+        } else if (live) {
+            ctx.fillStyle = peach
+            oval(ctx, facing * 4.2, -8.5, 1.5, 1.5)
+            oval(ctx, facing * -3.4, -7.8, 1.4, 1.4)
+        }
+        ctx.restore()
+        if (live) {
+            ctx.fillStyle = "#101410"
+            ctx.font = "bold 8px sans-serif"
+            ctx.textAlign = "center"
+            ctx.fillText(String(Math.max(0, w.hp)), w.x + 1, w.y - 30 + bob)
+            ctx.fillStyle = team
+            ctx.fillText(String(Math.max(0, w.hp)), w.x, w.y - 31 + bob)
+            ctx.textAlign = "start"
+        }
+        if (active) {
+            const pulse = 2.2 + Math.sin(tick * 0.28) * 1.6
+            ctx.save()
+            ctx.translate(w.x, w.y - 40 + bob - pulse)
+            ctx.beginPath()
+            ctx.moveTo(0, 7)
+            ctx.lineTo(-5, 0)
+            ctx.lineTo(5, 0)
+            ctx.closePath()
+            ctx.fillStyle = "#ffe566"
+            ctx.strokeStyle = "#3a2a00"
+            ctx.lineWidth = 1
+            ctx.fill()
+            ctx.stroke()
+            ctx.restore()
+        }
+    }
+    function drawRocket(ctx, p, dir, tick) {
+        const ang = Math.atan2(dir.dy, dir.dx)
+        ctx.save()
+        ctx.translate(p.x, p.y)
+        ctx.rotate(ang)
+        ctx.fillStyle = "#d8d8d8"
+        ctx.fillRect(-6, -2.4, 12, 4.8)
+        ctx.beginPath()
+        ctx.moveTo(6, -2.4); ctx.lineTo(11, 0); ctx.lineTo(6, 2.4)
+        ctx.closePath()
+        ctx.fillStyle = "#c0392b"
+        ctx.fill()
+        ctx.fillStyle = "#7a2a18"
+        ctx.beginPath(); ctx.moveTo(-6, -2.4); ctx.lineTo(-9, -4.2); ctx.lineTo(-6, 0); ctx.fill()
+        ctx.beginPath(); ctx.moveTo(-6, 2.4); ctx.lineTo(-9, 4.2); ctx.lineTo(-6, 0); ctx.fill()
+        ctx.fillStyle = "#ffb347"
+        ctx.globalAlpha = 0.85
+        oval(ctx, -8, 0, 3.2 + (tick % 3) * 0.4, 1.6)
+        ctx.restore()
+        ctx.globalAlpha = 1
+    }
+    function drawSpinGrenade(ctx, p, tick) {
+        ctx.save()
+        ctx.translate(p.x, p.y)
+        drawGrenade(ctx, tick * 0.38)
+        ctx.restore()
+    }
+    function drawHud(ctx, f, W, H, hp0, hp1, n0, n1) {
+        const y = H - 32
+        ctx.fillStyle = "#d0101210"
+        ctx.fillRect(0, y, W, 32)
+        ctx.fillStyle = "#80ffffff"
+        ctx.fillRect(0, y, W, 1)
+        const max0 = Math.max(1, n0 * 100)
+        const max1 = Math.max(1, n1 * 100)
+        ctx.fillStyle = "#3a1010"
+        ctx.fillRect(8, y + 8, 132, 10)
+        ctx.fillStyle = "#e74c3c"
+        ctx.fillRect(8, y + 8, 132 * Math.max(0, hp0) / max0, 10)
+        ctx.fillStyle = "#fff"
+        ctx.font = "bold 8px sans-serif"
+        ctx.fillText("RED " + hp0, 10, y + 16)
+        ctx.fillStyle = "#102030"
+        ctx.fillRect(W - 140, y + 8, 132, 10)
+        ctx.fillStyle = "#3498db"
+        ctx.fillRect(W - 140, y + 8, 132 * Math.max(0, hp1) / max1, 10)
+        ctx.fillStyle = "#fff"
+        ctx.textAlign = "right"
+        ctx.fillText("BLUE " + hp1, W - 10, y + 16)
+        ctx.textAlign = "start"
+        const sec = Math.max(0, Math.ceil((f.turnTimer || 0) / 30))
+        const team = f.activeTeam === 1 ? "Blue" : "Red"
+        ctx.fillStyle = "#f0f6f0"
+        ctx.font = "bold 9px sans-serif"
+        ctx.textAlign = "center"
+        ctx.fillText(team + "  " + sec + "s", W / 2, y + 12)
+        if (f.practice) {
+            ctx.font = "8px sans-serif"
+            ctx.fillStyle = "#c8d8c8"
+            ctx.fillText("practice", W / 2, y + 22)
+        }
+        const wind = f.wind || 0
+        const gx = W / 2, gy = 14
+        ctx.textAlign = "start"
+        ctx.fillStyle = "#d0181c18"
+        ctx.fillRect(gx - 54, gy - 8, 108, 16)
+        ctx.strokeStyle = "#e8efe9"
+        ctx.lineWidth = 1
+        ctx.strokeRect(gx - 54, gy - 8, 108, 16)
+        const mag = Math.min(1, Math.abs(wind) / 0.15)
+        ctx.fillStyle = wind >= 0 ? "#e74c3c" : "#3498db"
+        ctx.fillRect(gx, gy - 5, (wind >= 0 ? 1 : -1) * mag * 48, 10)
+        ctx.fillStyle = "#f4f8f4"
+        ctx.font = "bold 9px sans-serif"
+        ctx.textAlign = "center"
+        ctx.fillText(wind >= 0 ? ">>> WIND" : "WIND <<<", gx, gy + 4)
+        ctx.textAlign = "start"
+        const wep = f.weapon || 0
+        const wx = 8, wy = 8
+        function wepSlot(x, on, label) {
+            ctx.fillStyle = on ? "#e8b04a" : "#d0161c18"
+            ctx.fillRect(x, wy, 88, 16)
+            ctx.strokeStyle = on ? "#ffe082" : "#80ffffff"
+            ctx.strokeRect(x, wy, 88, 16)
+            ctx.fillStyle = on ? "#1a1408" : "#f0f6f0"
+            ctx.font = "bold 8px sans-serif"
+            ctx.fillText(label, x + 6, wy + 12)
+        }
+        wepSlot(wx, wep === 0, "[Q] Bazooka")
+        wepSlot(wx + 94, wep === 1, "[E] Grenade")
+        if (f.charging) {
+            ctx.fillStyle = "#d0161c18"
+            ctx.fillRect(W - 108, 8, 100, 12)
+            ctx.fillStyle = "#e8b04a"
+            ctx.fillRect(W - 108, 8, 100 * (f.chargePower || 0), 12)
+            ctx.strokeStyle = "#ffe082"
+            ctx.strokeRect(W - 108, 8, 100, 12)
+        }
+    }
+
     Canvas {
         id: scr
         anchors.fill: parent
+        antialiasing: true
         onPaint: {
             const ctx = getContext("2d")
             const f = root.fr || root.info
-            if (!f) { ctx.fillStyle = "#121614"; ctx.fillRect(0, 0, width, height); return }
+            ctx.setTransform(1, 0, 0, 1, 0, 0)
+            ctx.clearRect(0, 0, width, height)
+            if (!f) {
+                ctx.fillStyle = "#121614"
+                ctx.fillRect(0, 0, width, height)
+                return
+            }
             const W = (f.width || (f.stage && f.stage.w) || 640)
             const H = (f.height || (f.stage && f.stage.h) || 360)
-            ctx.fillStyle = "#6eb7e0"
-            ctx.fillRect(0, 0, width, height)
+            const s = Math.min(width / W, height / H)
+            const ox = (width - W * s) / 2
+            const oy = (height - H * s) / 2
             ctx.save()
-            ctx.scale(width / W, height / H)
-
-            const hs = f.heights || []
-            ctx.beginPath()
-            ctx.moveTo(0, H)
-            if (hs.length) {
-                ctx.lineTo(0, hs[0])
-                for (let x = 1; x < hs.length; x++) ctx.lineTo(x, hs[x])
-                ctx.lineTo(hs.length - 1, H)
+            ctx.translate(ox, oy)
+            ctx.scale(s, s)
+            const tick = f.tick || 0
+            root.drawSky(ctx, W, H, tick)
+            root.drawTerrain(ctx, f, W, H)
+            root.drawWater(ctx, W, H, tick)
+            const sm = root.smoke
+            for (let i = 0; i < sm.length; i++) {
+                const age = tick - sm[i].t
+                ctx.globalAlpha = Math.max(0, 0.55 - age * 0.012)
+                ctx.fillStyle = "#c8c8c8"
+                root.oval(ctx, sm[i].x, sm[i].y, 2.2 + age * 0.18, 2.0 + age * 0.14)
             }
-            ctx.closePath()
-            ctx.fillStyle = "#5a8f46"
-            ctx.fill()
-
-            const craters = f.craters || []
-            ctx.globalCompositeOperation = "destination-out"
-            for (let i = 0; i < craters.length; i++) {
-                const c = craters[i]
-                ctx.beginPath()
-                ctx.arc(c.x, c.y, c.r, 0, 6.2832)
-                ctx.fill()
-            }
-            ctx.globalCompositeOperation = "destination-over"
-            ctx.fillStyle = "#6eb7e0"
-            ctx.fillRect(0, 0, W, H)
-            ctx.globalCompositeOperation = "source-over"
-
-            ctx.fillStyle = "#2a5f9a"
-            ctx.fillRect(0, H - 12, W, 12)
-
+            ctx.globalAlpha = 1
             const worms = f.worms || []
-            let hp0 = 0, hp1 = 0
+            let hp0 = 0, hp1 = 0, n0 = 0, n1 = 0
             for (let i = 0; i < worms.length; i++) {
                 const w = worms[i]
-                if (w.team === 0) hp0 += Math.max(0, w.hp)
-                else hp1 += Math.max(0, w.hp)
-                ctx.fillStyle = w.alive ? (w.team === 0 ? "#e74c3c" : "#3498db") : "#555"
-                ctx.beginPath()
-                ctx.arc(w.x, w.y - 6, 6, 0, 6.2832)
-                ctx.fill()
-                if (w.alive && f.activeWorm === w.id) {
-                    ctx.strokeStyle = "#fff"
-                    ctx.lineWidth = 1.5
-                    ctx.stroke()
-                    const len = 22
-                    const ax = w.x + w.facing * Math.cos(w.aim) * len
-                    const ay = w.y - 6 - Math.sin(w.aim) * len
-                    ctx.beginPath()
-                    ctx.moveTo(w.x, w.y - 6)
-                    ctx.lineTo(ax, ay)
-                    ctx.strokeStyle = "#ffe082"
-                    ctx.stroke()
-                    ctx.fillStyle = "#fff"
-                    ctx.fillRect(ax - 2, ay - 2, 4, 4)
-                }
+                if (w.team === 0) { n0++; hp0 += Math.max(0, w.hp) }
+                else { n1++; hp1 += Math.max(0, w.hp) }
             }
-
-            if (f.charging) {
-                ctx.fillStyle = "#222"
-                ctx.fillRect(8, 8, 80, 8)
-                ctx.fillStyle = "#e8b04a"
-                ctx.fillRect(8, 8, 80 * (f.chargePower || 0), 8)
+            for (let i = 0; i < worms.length; i++) {
+                if (!worms[i].alive) root.drawWorm(ctx, worms[i], f, tick)
             }
-
+            for (let i = 0; i < worms.length; i++) {
+                if (worms[i].alive) root.drawWorm(ctx, worms[i], f, tick)
+            }
             if (f.proj && f.proj.active) {
-                ctx.fillStyle = f.proj.weapon === 1 ? "#5fbf7f" : "#333"
-                ctx.beginPath()
-                ctx.arc(f.proj.x, f.proj.y, 4, 0, 6.2832)
-                ctx.fill()
+                if (f.proj.weapon === 1) root.drawSpinGrenade(ctx, f.proj, tick)
+                else root.drawRocket(ctx, f.proj, root.projDir, tick)
             }
-
-            const wind = f.wind || 0
-            ctx.fillStyle = "#123"
-            ctx.fillRect(W / 2 - 40, 8, 80, 10)
-            ctx.fillStyle = wind >= 0 ? "#e74c3c" : "#3498db"
-            ctx.fillRect(W / 2, 8, wind * 200, 10)
-
-            ctx.fillStyle = "#121614"
-            ctx.font = "12px sans-serif"
-            ctx.fillText("Red " + hp0 + "   Blue " + hp1 + "   wind " + (Math.round(wind * 100) / 100)
-                + (f.practice ? "  practice" : "  2P")
-                + "  turn " + (f.activeTeam === 0 ? "Red" : "Blue"), 8, 28)
+            const bl = root.blasts
+            for (let i = 0; i < bl.length; i++) {
+                const b = bl[i]
+                const age = tick - b.t
+                const k = age / 22
+                ctx.globalAlpha = Math.max(0, 1 - k)
+                ctx.fillStyle = "#fff4c2"
+                ctx.beginPath(); ctx.arc(b.x, b.y, 6 + k * 18, 0, 6.2832); ctx.fill()
+                ctx.fillStyle = "#ff7a18"
+                ctx.beginPath(); ctx.arc(b.x, b.y, 4 + k * (b.r || 28), 0, 6.2832); ctx.fill()
+                ctx.fillStyle = "#5a5a5a"
+                ctx.globalAlpha = Math.max(0, 0.55 - k)
+                root.oval(ctx, b.x - 6, b.y - 10 - k * 12, 7 + k * 8, 5 + k * 6)
+                root.oval(ctx, b.x + 8, b.y - 8 - k * 10, 6 + k * 7, 4 + k * 5)
+            }
+            ctx.globalAlpha = 1
+            const fl = root.floats
+            ctx.font = "bold 10px sans-serif"
+            ctx.textAlign = "center"
+            for (let i = 0; i < fl.length; i++) {
+                const d = fl[i]
+                const age = tick - d.t
+                ctx.globalAlpha = Math.max(0, 1 - age / 36)
+                ctx.fillStyle = "#3a1008"
+                const ty = d.y - age * 0.7
+                ctx.fillText("-" + d.d, d.x + 1, ty + 1)
+                ctx.fillStyle = "#ffef9a"
+                ctx.fillText("-" + d.d, d.x, ty)
+            }
+            ctx.globalAlpha = 1
+            ctx.textAlign = "start"
+            root.drawHud(ctx, f, W, H, hp0, hp1, n0, n1)
             ctx.restore()
         }
     }

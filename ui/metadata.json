@@ -2,7 +2,7 @@
   "name": "worms",
   "display_name": "Worms",
   "icon": "icon.png",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "ui_qml",
   "category": "games",
   "description": "Worms on Logos Basecamp: GameShell view over worms_core. Canvas draws terrain, craters, worms, aim, charge, projectile, wind, and team HP.",
