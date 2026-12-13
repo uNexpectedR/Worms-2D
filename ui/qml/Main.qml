@@ -13,7 +13,7 @@ GameShell {
     coreName: "worms_core"
     title: "Worms"
     blurb: "1P vs AI, 2P or 4P hot-seat on one keyboard, or an Online Match on a Logos Delivery room. Hold fire to charge."
-    help: "←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle · 1 Bazooka 2 Grenade 3 Shotgun 4 Punch 5 Airstrike 6 Holy · +/− zoom · P pause · Esc give up"
+    help: "←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle · 1 Bazooka 2 Grenade 3 Shotgun 4 Punch 5 Airstrike 6 Holy · drag pan · +/− zoom · P pause · Esc give up"
     panelWidth: 280
     wonText: function (f) {
         return root.teamName(f && f.winningTeam) + " wins"
@@ -37,7 +37,7 @@ GameShell {
         root.stepFx(f)
         scr.requestPaint()
     }
-    onStarted: root.resetFx()
+    onStarted: { root.resetFx(); root.resetCam() }
 
     property bool kLeft: false
     property bool kRight: false
@@ -48,17 +48,28 @@ GameShell {
     property bool showOnline: false
     property int onlineTeam: -1
     property int pickMap: -1
-    property real camZoom: 0.7
+    property real camZoom: 1.7
+    property real camLookX: 960
+    property real camLookY: 400
+    property bool camFollow: true
+    property real panLastX: 0
+    property real panLastY: 0
     property var mapNames: ["Hills", "Islands", "Cliffs", "Cavern", "Mesa"]
-    property var mapLevels: [2, 2, 3, 4, 3]
+    property var mapLevels: [3, 3, 4, 5, 4]
     property var mapChoices: ["Random", "Hills", "Islands", "Cliffs", "Cavern", "Mesa"]
     function zoomIn() {
-        root.camZoom = Math.min(1.45, Math.round((root.camZoom + 0.25) * 100) / 100)
+        root.camZoom = Math.min(2.8, Math.round((root.camZoom + 0.25) * 100) / 100)
         scr.requestPaint()
     }
     function zoomOut() {
-        root.camZoom = Math.max(0.55, Math.round((root.camZoom - 0.25) * 100) / 100)
+        root.camZoom = Math.max(0.45, Math.round((root.camZoom - 0.25) * 100) / 100)
         scr.requestPaint()
+    }
+    function resetCam() {
+        root.camLookX = 960
+        root.camLookY = 400
+        root.camFollow = true
+        root.camZoom = 1.7
     }
     function mapPayload() {
         if (root.pickMap < 0) return "random"
@@ -587,20 +598,20 @@ GameShell {
         const wep = f.weapon || 0
         const team = teamTint(w.team)
         const hs = f.heights || []
-        const waterY = (f.height || 360) - 12
+        const waterY = (f.height || 720) - 16
         const power = f.charging ? Math.max(0.1, Math.min(1, f.chargePower || 0.1)) : 0.55
-        const speed = 5.5 + 11 * power
-        const gravity = 0.22
+        const speed = 7.5 + 15 * power
+        const gravity = 0.20
 
         if (wep === 1 || wep === 5) {
-            const pts = trimAim(ballistic(ox, oy, dx * speed, dy * speed, 0, gravity, 90, hs, waterY))
+            const pts = trimAim(ballistic(ox, oy, dx * speed, dy * speed, 0, gravity, 140, hs, waterY))
             drawDotPath(ctx, pts, wep === 5 ? "#fff4a8" : team, 2)
             if (pts.length) drawCrosshair(ctx, pts[pts.length - 1].x, pts[pts.length - 1].y, wep === 5 ? "#fff4a8" : team)
             return
         }
         if (wep === 0) {
             const wind = f.wind || 0
-            const pts = trimAim(ballistic(ox, oy, dx * speed, dy * speed, wind, gravity, 70, hs, waterY))
+            const pts = trimAim(ballistic(ox, oy, dx * speed, dy * speed, wind, gravity, 110, hs, waterY))
             drawDotPath(ctx, pts, team, 2)
             if (pts.length) drawCrosshair(ctx, pts[pts.length - 1].x, pts[pts.length - 1].y, team)
             return
@@ -613,7 +624,7 @@ GameShell {
                 const pdx = facing * c, pdy = -si
                 const pts = []
                 let x = ox, y = oy
-                for (let i = 0; i < 48; i++) {
+                for (let i = 0; i < 80; i++) {
                     x += pdx * 2.4
                     y += pdy * 2.4
                     pts.push({ x: x, y: y })
@@ -645,8 +656,8 @@ GameShell {
             return
         }
         if (wep === 4) {
-            let tx = w.x + facing * 70 * ca
-            tx = Math.max(24, Math.min((f.width || 640) - 24, tx))
+            let tx = w.x + facing * 180 * ca
+            tx = Math.max(24, Math.min((f.width || 1920) - 24, tx))
             ctx.strokeStyle = team
             ctx.setLineDash([4, 4])
             ctx.lineWidth = 1.4
@@ -783,32 +794,30 @@ GameShell {
                 ctx.fillRect(0, 0, width, height)
                 return
             }
-            const W = (f.width || (f.stage && f.stage.w) || 640)
-            const H = (f.height || (f.stage && f.stage.h) || 360)
+            const W = (f.width || (f.stage && f.stage.w) || 1920)
+            const H = (f.height || (f.stage && f.stage.h) || 720)
             const pal = root.themeFor(f)
             ctx.fillStyle = pal.sky[0]
             ctx.fillRect(0, 0, width, height)
             const fit = Math.min(width / W, height / H)
             const s = fit * root.camZoom
-            let ox = (width - W * s) / 2
-            let oy = (height - H * s) / 2
-            if (root.camZoom > 1.02) {
-                let ax = W / 2, ay = H / 2
+            let ax = root.camLookX, ay = root.camLookY
+            if (root.camFollow) {
                 const ws = f.worms || []
                 for (let i = 0; i < ws.length; i++) {
                     if (ws[i].id === f.activeWorm) { ax = ws[i].x; ay = ws[i].y; break }
                 }
-                ox = width / 2 - ax * s
-                oy = height / 2 - ay * s
-                const minOx = Math.min(0, width - W * s)
-                const maxOx = Math.max(0, width - W * s)
-                const minOy = Math.min(0, height - H * s)
-                const maxOy = Math.max(0, height - H * s)
-                if (ox < minOx) ox = minOx
-                if (ox > maxOx) ox = maxOx
-                if (oy < minOy) oy = minOy
-                if (oy > maxOy) oy = maxOy
             }
+            let ox = width / 2 - ax * s
+            let oy = height / 2 - ay * s
+            const minOx = Math.min(0, width - W * s)
+            const maxOx = Math.max(0, width - W * s)
+            const minOy = Math.min(0, height - H * s)
+            const maxOy = Math.max(0, height - H * s)
+            if (ox < minOx) ox = minOx
+            if (ox > maxOx) ox = maxOx
+            if (oy < minOy) oy = minOy
+            if (oy > maxOy) oy = maxOy
             ctx.save()
             ctx.translate(ox, oy)
             ctx.scale(s, s)
@@ -889,8 +898,48 @@ GameShell {
             }
             ctx.globalAlpha = 1
             ctx.textAlign = "start"
-            root.drawHud(ctx, f, W, H, hp, n)
             ctx.restore()
+            root.drawHud(ctx, f, width, height, hp, n)
+        }
+        MouseArea {
+            anchors.fill: parent
+            enabled: root.screen === "play" || root.screen === "over"
+            acceptedButtons: Qt.LeftButton
+            hoverEnabled: true
+            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            onPressed: {
+                const f = root.fr || root.info
+                if (root.camFollow && f && f.worms) {
+                    const ws = f.worms
+                    for (let i = 0; i < ws.length; i++) {
+                        if (ws[i].id === f.activeWorm) {
+                            root.camLookX = ws[i].x
+                            root.camLookY = ws[i].y
+                            break
+                        }
+                    }
+                }
+                root.camFollow = false
+                root.panLastX = mouse.x
+                root.panLastY = mouse.y
+            }
+            onPositionChanged: {
+                if (!pressed) return
+                const f = root.fr || root.info
+                const W = (f && (f.width || (f.stage && f.stage.w))) || 1920
+                const H = (f && (f.height || (f.stage && f.stage.h))) || 720
+                const fit = Math.min(scr.width / W, scr.height / H)
+                const sc = Math.max(0.05, fit * root.camZoom)
+                root.camLookX -= (mouse.x - root.panLastX) / sc
+                root.camLookY -= (mouse.y - root.panLastY) / sc
+                root.panLastX = mouse.x
+                root.panLastY = mouse.y
+                scr.requestPaint()
+            }
+            onDoubleClicked: {
+                root.camFollow = true
+                scr.requestPaint()
+            }
         }
     }
 

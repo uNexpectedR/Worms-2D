@@ -2,10 +2,10 @@
   "name": "worms",
   "display_name": "Worms",
   "icon": "icon.png",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "type": "ui_qml",
   "category": "games",
-  "description": "Worms on Logos Basecamp: GameShell view over worms_core. Six weapons, five maps, 1P vs AI, 2P/4P hot-seat, or an Online Match (teams 0–3) on Logos Delivery.",
+  "description": "Worms on Logos Basecamp: GameShell view over worms_core. 1920x720 maps, mouse-drag pan, zoom. Six weapons, five layered maps, 1P vs AI, 2P/4P hot-seat, or an Online Match (teams 0–3) on Logos Delivery.",
   "view": "qml/Main.qml",
   "dependencies": [
     "worms_core"

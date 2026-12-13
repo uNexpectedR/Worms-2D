@@ -9,10 +9,10 @@
 namespace worms {
 
 constexpr int kTickHz = 30;
-constexpr int kW = 640;
-constexpr int kH = 360;
-constexpr int kWaterY = kH - 12;
-constexpr int kCraterR = 28;
+constexpr int kW = 1920;  // classic Worms battlefield width
+constexpr int kH = 720;
+constexpr int kWaterY = kH - 16;
+constexpr int kCraterR = 32;
 constexpr int kHp = 100;
 constexpr int kTurnMin = 20 * kTickHz;
 constexpr int kTurnMax = 30 * kTickHz;
@@ -20,9 +20,9 @@ constexpr float kPi = 3.14159265f;
 constexpr float kAimMin = -kPi / 2.f;
 constexpr float kAimMax = kPi / 2.f;
 constexpr float kAimStep = 0.045f;
-constexpr float kGravity = 0.22f;
-constexpr float kWalk = 2.f;
-constexpr float kClimb = 10.f;
+constexpr float kGravity = 0.20f;
+constexpr float kWalk = 2.4f;
+constexpr float kClimb = 16.f;
 constexpr float kWindMin = -0.15f;
 constexpr float kWindMax = 0.15f;
 constexpr float kChargeMin = 0.1f;
