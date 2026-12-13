@@ -70,7 +70,9 @@ Gamekit has no create/join lobby. Two humans share one keyboard. GameShell `star
 
 Turns last 20–30 s at 30 Hz. After a shot settles or the timer hits 0, the other team plays. Match over: `over:true` plus `winningTeam` (0 or 1) when one team is all 0 HP or drowned; `won` is true for a decisive match. Rematch is GameShell `start(false)` → `newGame("{}")`.
 
-Controls (from the view): ←→/AD walk · ↑↓ aim · Space charge/fire · Q bazooka · E grenade · P pause · Esc give up.
+Controls (from the view): ←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle weapons · 1 Bazooka (wind) · 2 Grenade (bounce+fuse) · 3 Shotgun · 4 Fire Punch · 5 Air Strike · 6 Holy Grenade · P pause · Esc give up.
+
+Five maps (Hills, Islands, Cliffs, Cavern, Mesa) or Random. `newGame` accepts `"map":0–4` or `"map":"random"`. Overlay lets you pick before 1P / 2P / Online.
 
 ## GameShell is gamekit-compatible
 

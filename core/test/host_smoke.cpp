@@ -544,5 +544,28 @@ int main(int argc, char** argv) {
     };
     if (online1() != 0) return 1;
 
+    const std::string ngM = host->newGame("{\"practice\":true,\"seed\":7,\"map\":1}");
+    if (ngM.find("\"ok\":true") == std::string::npos || fieldInt(ngM, "map") != 1) {
+        std::cerr << "map islands " << ngM.substr(0, 180) << "\n";
+        return 1;
+    }
+    const auto hHill = parseInts(arrayOf(ng, "heights"));
+    const auto hIsle = parseInts(arrayOf(ngM, "heights"));
+    int diff = 0;
+    for (size_t i = 0; i < hHill.size() && i < hIsle.size(); i++) diff += std::abs(hHill[i] - hIsle[i]);
+    if (diff < 800) {
+        std::cerr << "islands map should differ from hills, diff=" << diff << "\n";
+        return 1;
+    }
+    const std::string idM = field(ngM, "gameId");
+    last = host->frame(idM, keys(false, false, false, false, true, 2, 0));
+    last = host->frame(idM, keys(false, false, false, false, false, 2, 0));
+    if (parseObjects(arrayOf(last, "craters")).empty() && last.find("\"weapon\":2") == std::string::npos) {
+        std::cerr << "shotgun tap should fire, last=" << last.substr(0, 220) << "\n";
+        return 1;
+    }
+    std::cout << "map islands diff=" << diff << " shotgun weapon=" << fieldInt(last, "weapon")
+              << " craters=" << parseObjects(arrayOf(last, "craters")).size() << "\n";
+
     return 0;
 }

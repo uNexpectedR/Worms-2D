@@ -5,7 +5,7 @@
   "version": "0.1.4",
   "type": "ui_qml",
   "category": "games",
-  "description": "Worms on Logos Basecamp: GameShell view over worms_core. 1P vs AI, 2P hot-seat, or an Online Match room on Logos Delivery.",
+  "description": "Worms on Logos Basecamp: GameShell view over worms_core. Six weapons, five maps, 1P vs AI, 2P hot-seat, or an Online Match on Logos Delivery.",
   "view": "qml/Main.qml",
   "dependencies": [
     "worms_core"

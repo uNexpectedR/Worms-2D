@@ -95,7 +95,9 @@ std::string Host::newGame(const std::string& optionsJson) {
         room_ = room;
         localTeam_ = jsonInt(optionsJson, "team", 0) == 1 ? 1 : 0;
         if (!seed) seed = seedFromRoom(room);
-        live_.reset(seed, false);
+        int mapId = parseMap(optionsJson);
+        if (mapId < 0) mapId = (int)(seed % (uint32_t)kNMaps);
+        live_.reset(seed, false, mapId);
         liveId_ = "w" + std::to_string(nextId_++);
         liveOk_ = true;
         std::ostringstream o;
@@ -119,7 +121,9 @@ std::string Host::newGame(const std::string& optionsJson) {
     }
 
     if (!seed) seed = (uint32_t)(0x51EDu ^ (nextId_ * 0x9E3779B9u));
-    live_.reset(seed, practice);
+    int mapId = parseMap(optionsJson);
+    if (mapId < 0) mapId = (int)(seed % (uint32_t)kNMaps);
+    live_.reset(seed, practice, mapId);
     liveId_ = "w" + std::to_string(nextId_++);
     liveOk_ = true;
     std::ostringstream o;
