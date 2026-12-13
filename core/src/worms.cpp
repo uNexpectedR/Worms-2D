@@ -58,8 +58,10 @@ int defaultInput(const std::string& inputJson) {
         size_t q = p + 9;
         while (q < inputJson.size() && std::isspace(static_cast<unsigned char>(inputJson[q]))) q++;
         if (inputJson.compare(q, 4, "true") == 0) v |= kWeaponCycle;
-        else if (q < inputJson.size() && inputJson[q] == '0') v |= kWeapon0;
-        else if (q < inputJson.size() && inputJson[q] == '1') v |= kWeapon1;
+        else if (q < inputJson.size() && inputJson[q] >= '0' && inputJson[q] <= '5') {
+            const int n = inputJson[q] - '0';
+            v |= (kWeapon0 << n);
+        }
     }
     return v;
 }
@@ -75,6 +77,105 @@ uint32_t parseSeed(const std::string& optionsJson, uint32_t fallback) {
     if (p == std::string::npos) return fallback;
     return (uint32_t)std::strtoul(optionsJson.c_str() + p + 7, nullptr, 10);
 }
+
+std::string parseJsonString(const std::string& j, const char* key) {
+    const std::string k = std::string("\"") + key + "\":";
+    auto p = j.find(k);
+    if (p == std::string::npos) return {};
+    p += k.size();
+    while (p < j.size() && std::isspace(static_cast<unsigned char>(j[p]))) p++;
+    if (p >= j.size() || j[p] != '"') return {};
+    p++;
+    std::string out;
+    while (p < j.size() && j[p] != '"') {
+        if (j[p] == '\\' && p + 1 < j.size()) { out += j[p + 1]; p += 2; continue; }
+        out += j[p++];
+    }
+    return out;
+}
+
+std::string sanitizeRoom(const std::string& raw) {
+    std::string o;
+    for (unsigned char c : raw) {
+        if (std::isalnum(c) || c == '-' || c == '_') o += (char)c;
+        if (o.size() >= 32) break;
+    }
+    return o;
+}
+
+uint32_t seedFromRoom(const std::string& room) {
+    uint32_t s = 2166136261u;
+    for (unsigned char c : room) {
+        s ^= c;
+        s *= 16777619u;
+    }
+    return s ? s : 1u;
+}
+
+int parseMap(const std::string& optionsJson) {
+    const std::string named = parseJsonString(optionsJson, "map");
+    if (named == "random") return -1;
+    if (named == "hills") return 0;
+    if (named == "islands") return 1;
+    if (named == "cliffs") return 2;
+    if (named == "cavern") return 3;
+    if (named == "mesa") return 4;
+    auto p = optionsJson.find("\"map\":");
+    if (p == std::string::npos) return 0;
+    p += 6;
+    while (p < optionsJson.size() && std::isspace(static_cast<unsigned char>(optionsJson[p]))) p++;
+    if (p < optionsJson.size() && optionsJson[p] == '"') return named.empty() ? 0 : 0;
+    if (p < optionsJson.size() && optionsJson[p] == '-') return -1;
+    return clampi((int)std::strtol(optionsJson.c_str() + p, nullptr, 10), 0, kNMaps - 1);
+}
+
+const char* weaponName(int w) {
+    switch (w) {
+        case kGrenade: return "Grenade";
+        case kShotgun: return "Shotgun";
+        case kFirePunch: return "Fire Punch";
+        case kAirStrike: return "Air Strike";
+        case kHolyGrenade: return "Holy Grenade";
+        default: return "Bazooka";
+    }
+}
+
+const char* mapName(int m) {
+    switch (m) {
+        case 1: return "Islands";
+        case 2: return "Cliffs";
+        case 3: return "Cavern";
+        case 4: return "Mesa";
+        default: return "Hills";
+    }
+}
+
+namespace {
+int weaponRadius(int w) {
+    switch (w) {
+        case kGrenade: return 22;
+        case kShotgun: return 11;
+        case kFirePunch: return 14;
+        case kAirStrike: return 16;
+        case kHolyGrenade: return 40;
+        default: return kCraterR;
+    }
+}
+int weaponDamage(int w) {
+    switch (w) {
+        case kGrenade: return 42;
+        case kShotgun: return 28;
+        case kFirePunch: return 35;
+        case kAirStrike: return 32;
+        case kHolyGrenade: return 80;
+        default: return 50;
+    }
+}
+bool weaponCharges(int w) {
+    return w == kBazooka || w == kGrenade || w == kHolyGrenade;
+}
+bool weaponBounces(int w) { return w == kGrenade || w == kHolyGrenade; }
+}  // namespace
 
 bool Game::solid(int x, int y) const {
     if (x < 0 || x >= kW || y < 0) return true;
@@ -107,7 +208,7 @@ void Game::rollTurnTimer(uint32_t mixv) {
     turnTimer_ = kTurnMin + (int)(mixv % (uint32_t)(kTurnMax - kTurnMin + 1));
 }
 
-void Game::reset(uint32_t s, bool practice) {
+void Game::reset(uint32_t s, bool practice, int mapId) {
     seed = s ? s : 1u;
     tick_ = 0;
     lastInput_ = kNone;
@@ -123,6 +224,11 @@ void Game::reset(uint32_t s, bool practice) {
     won_ = false;
     winningTeam_ = -1;
     practice_ = practice;
+    mapId_ = clampi(mapId, 0, kNMaps - 1);
+    pendingStrike_ = 0;
+    strikeX_ = 0;
+    strikeWait_ = 0;
+    strikeN_ = 0;
     aiHold_ = 0;
     lastScore_ = 0;
     why_.clear();
@@ -133,18 +239,38 @@ void Game::reset(uint32_t s, bool practice) {
         st = mix(st + 0x9E3779B9u);
         return st;
     };
-    for (int x = 0; x < kW; x++) {
+    auto bump = [&](int x) {
         const int a = (int)(mix(seed ^ (uint32_t)x * 374761393u) & 255);
         const int b = (int)(mix(seed ^ (uint32_t)(x + 19) * 668265263u) & 255);
         const int c = (int)(mix(seed ^ (uint32_t)(x * 3 + 7) * 2246822519u) & 127);
-        heights_[x] = 140 + (a + b) / 6 + c / 4;  // ~140–240
-        heights_[x] = clampi(heights_[x], 90, 280);
+        return (a + b) / 8 + c / 6;
+    };
+    for (int x = 0; x < kW; x++) {
+        const float t = (float)x / (float)(kW - 1);
+        int h = 180;
+        if (mapId_ == 0) {
+            h = 150 + bump(x);
+        } else if (mapId_ == 1) {
+            const float l = std::exp(-((t - 0.22f) * (t - 0.22f)) / 0.018f);
+            const float r = std::exp(-((t - 0.78f) * (t - 0.78f)) / 0.018f);
+            h = 300 - (int)(150.f * (l + r)) + bump(x) / 2;
+        } else if (mapId_ == 2) {
+            const float valley = std::exp(-((t - 0.5f) * (t - 0.5f)) / 0.04f);
+            h = 95 + (int)(130.f * (1.f - valley)) + bump(x) / 3;
+        } else if (mapId_ == 3) {
+            const float basin = std::sin(t * kPi);
+            h = 70 + (int)(170.f * basin) + bump(x) / 3;
+        } else {
+            const float edge = t < 0.18f ? (0.18f - t) / 0.18f : (t > 0.82f ? (t - 0.82f) / 0.18f : 0.f);
+            h = 130 + (int)(140.f * edge) + bump(x) / 4;
+        }
+        heights_[x] = clampi(h, 55, 310);
     }
-    // Smooth so walking is possible.
     int tmp[kW];
+    const int smooth = mapId_ == 4 ? 10 : 6;
     for (int x = 0; x < kW; x++) {
         int acc = 0, n = 0;
-        for (int d = -6; d <= 6; d++) {
+        for (int d = -smooth; d <= smooth; d++) {
             int xx = clampi(x + d, 0, kW - 1);
             acc += heights_[xx];
             n++;
@@ -201,31 +327,19 @@ void Game::walk(Worm& w, int dir) {
     }
 }
 
-void Game::fireShot(Worm& w, float power) {
-    power = std::clamp(power, kChargeMin, kChargeMax);
-    // aim +up (screen y grows down). facing right, aim 0 → horizontal.
-    const float speed = 5.5f + 11.f * power;
-    const float ca = std::cos(w.aim), sa = std::sin(w.aim);
-    proj_.active = true;
-    proj_.weapon = weapon_;
-    proj_.x = w.x + (float)w.facing * 10.f * ca;
-    proj_.y = w.y - 8.f - 10.f * sa;
-    proj_.vx = (float)w.facing * ca * speed;
-    proj_.vy = -sa * speed;
-    proj_.fuse = weapon_ == kGrenade ? kGrenadeFuse : 0;
-}
-
-void Game::explode(float x, float y) {
-    craters_.push_back(Crater{x, y, (float)kCraterR});
+void Game::explode(float x, float y, int weapon) {
+    const float rr = (float)weaponRadius(weapon);
+    craters_.push_back(Crater{x, y, rr});
     proj_.active = false;
-    const float R = (float)kCraterR * 2.f;
+    const float R = rr * 2.f;
+    const float dmg0 = (float)weaponDamage(weapon);
     for (auto& w : worms_) {
         if (!w.alive) continue;
         const float dx = w.x - x, dy = w.y - y;
         const float d = std::sqrt(dx * dx + dy * dy);
         if (d > R) continue;
         const float falloff = 1.f - d / R;
-        const int dmg = std::max(1, (int)std::lround(50.f * falloff));
+        const int dmg = std::max(1, (int)std::lround(dmg0 * falloff));
         w.hp -= dmg;
         const float nx = d > 0.1f ? dx / d : (float)w.facing;
         const float ny = d > 0.1f ? dy / d : -1.f;
@@ -237,30 +351,99 @@ void Game::explode(float x, float y) {
     settled_ = false;
 }
 
+void Game::fireShotgun(Worm& w) {
+    for (int pellet = 0; pellet < 2; pellet++) {
+        const float spread = pellet == 0 ? -0.14f : 0.14f;
+        const float ca = std::cos(w.aim + spread), sa = std::sin(w.aim + spread);
+        float x = w.x + (float)w.facing * 8.f * ca;
+        float y = w.y - 8.f - 8.f * sa;
+        bool hit = false;
+        for (int d = 0; d < 48; d++) {
+            x += (float)w.facing * ca * 2.4f;
+            y -= sa * 2.4f;
+            if (y >= kWaterY || solid((int)x, (int)y)) {
+                explode(x, y, kShotgun);
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) explode(x, y, kShotgun);
+    }
+}
+
+void Game::firePunch(Worm& w) {
+    explode(w.x + (float)w.facing * 18.f, w.y - 8.f, kFirePunch);
+}
+
+void Game::startAirStrike(Worm& w) {
+    const float ca = std::cos(w.aim), sa = std::sin(w.aim);
+    float x = w.x + (float)w.facing * 70.f * ca;
+    x = std::clamp(x, 24.f, (float)kW - 24.f);
+    (void)sa;
+    pendingStrike_ = 3;
+    strikeX_ = x;
+    strikeWait_ = 8;
+    strikeN_ = 0;
+    settled_ = false;
+}
+
+void Game::dropStrikeBomb() {
+    proj_.active = true;
+    proj_.weapon = kAirStrike;
+    proj_.x = strikeX_ + (float)(strikeN_ - 1) * 22.f;
+    proj_.y = 6.f;
+    proj_.vx = wind_ * 10.f;
+    proj_.vy = 2.2f;
+    proj_.fuse = 0;
+    strikeN_++;
+    pendingStrike_--;
+    strikeWait_ = 9;
+}
+
+void Game::fireShot(Worm& w, float power) {
+    if (weapon_ == kShotgun) { fireShotgun(w); return; }
+    if (weapon_ == kFirePunch) { firePunch(w); return; }
+    if (weapon_ == kAirStrike) { startAirStrike(w); return; }
+    power = std::clamp(power, kChargeMin, kChargeMax);
+    const float speed = 5.5f + 11.f * power;
+    const float ca = std::cos(w.aim), sa = std::sin(w.aim);
+    proj_.active = true;
+    proj_.weapon = weapon_;
+    proj_.x = w.x + (float)w.facing * 10.f * ca;
+    proj_.y = w.y - 8.f - 10.f * sa;
+    proj_.vx = (float)w.facing * ca * speed;
+    proj_.vy = -sa * speed;
+    if (weapon_ == kGrenade) proj_.fuse = kGrenadeFuse;
+    else if (weapon_ == kHolyGrenade) proj_.fuse = kHolyFuse;
+    else proj_.fuse = 0;
+}
+
 void Game::stepProj() {
     if (!proj_.active) return;
-    if (proj_.weapon == kGrenade && proj_.fuse > 0) {
+    if (weaponBounces(proj_.weapon) && proj_.fuse > 0) {
         proj_.fuse--;
-        if (proj_.fuse <= 0) { explode(proj_.x, proj_.y); return; }
+        if (proj_.fuse <= 0) { explode(proj_.x, proj_.y, proj_.weapon); return; }
     }
     proj_.vy += kGravity;
-    if (proj_.weapon == kBazooka) proj_.vx += wind_;
+    if (proj_.weapon == kBazooka || proj_.weapon == kAirStrike) proj_.vx += wind_;
     float nx = proj_.x + proj_.vx;
     float ny = proj_.y + proj_.vy;
-    // Substep against terrain.
     const int steps = 4;
     for (int i = 0; i < steps; i++) {
         const float px = proj_.x + (nx - proj_.x) * (float)(i + 1) / (float)steps;
         const float py = proj_.y + (ny - proj_.y) * (float)(i + 1) / (float)steps;
         if (py >= kWaterY) { proj_.active = false; settled_ = false; return; }
         if (solid((int)px, (int)py)) {
-            if (proj_.weapon == kBazooka) { explode(px, py); return; }
-            // Grenade bounce on uncarved ground.
-            proj_.x = px - proj_.vx * 0.2f;
-            proj_.y = py - proj_.vy * 0.2f;
-            proj_.vy = -proj_.vy * 0.55f;
-            proj_.vx *= 0.72f;
-            if (std::abs(proj_.vy) < 0.4f) proj_.vy = 0;
+            if (weaponBounces(proj_.weapon)) {
+                proj_.x = px - proj_.vx * 0.2f;
+                proj_.y = py - proj_.vy * 0.2f;
+                const float rest = proj_.weapon == kHolyGrenade ? 0.62f : 0.55f;
+                proj_.vy = -proj_.vy * rest;
+                proj_.vx *= proj_.weapon == kHolyGrenade ? 0.78f : 0.72f;
+                if (std::abs(proj_.vy) < 0.4f) proj_.vy = 0;
+                return;
+            }
+            explode(px, py, proj_.weapon);
             return;
         }
     }
@@ -402,11 +585,15 @@ void Game::step(int input) {
 
     physicsWorms();
     if (proj_.active) stepProj();
+    if (!proj_.active && pendingStrike_ > 0) {
+        if (strikeWait_ > 0) strikeWait_--;
+        else dropStrikeBomb();
+    }
     physicsWorms();
     checkWin();
     if (over_) return;
 
-    const bool inFlight = proj_.active || !wormsSettled();
+    const bool inFlight = proj_.active || pendingStrike_ > 0 || !wormsSettled();
     Worm* w = active();
     if ((!w || !w->alive) && !inFlight) {
         nextTurn();
@@ -421,9 +608,13 @@ void Game::step(int input) {
         if (turnTimer_ <= 0) nextTurn();
         else aiStep();
     } else if (w && w->alive && !inFlight) {
-        if ((input & kWeaponCycle) && !(prev & kWeaponCycle)) weapon_ = 1 - weapon_;
+        if ((input & kWeaponCycle) && !(prev & kWeaponCycle)) weapon_ = (weapon_ + 1) % kNWeapons;
         if (input & kWeapon0) weapon_ = kBazooka;
         if (input & kWeapon1) weapon_ = kGrenade;
+        if (input & kWeapon2) weapon_ = kShotgun;
+        if (input & kWeapon3) weapon_ = kFirePunch;
+        if (input & kWeapon4) weapon_ = kAirStrike;
+        if (input & kWeapon5) weapon_ = kHolyGrenade;
         if (input & kUp) w->aim = std::min(kAimMax, w->aim + kAimStep);
         if (input & kDown) w->aim = std::max(kAimMin, w->aim - kAimStep);
         if (!charging_) {
@@ -434,18 +625,25 @@ void Game::step(int input) {
         }
     }
 
-    if (!aiTurn && w && w->alive && !proj_.active) {
+    if (!aiTurn && w && w->alive && !proj_.active && pendingStrike_ == 0) {
         const bool fire = (input & kFire) != 0;
         const bool was = (prev & kFire) != 0;
-        if (fire && !charging_ && wormsSettled()) {
-            charging_ = true;
-            chargePower_ = kChargeMin;
-        }
-        if (charging_ && fire) chargePower_ = std::min(kChargeMax, chargePower_ + kChargeStep);
-        if (charging_ && was && !fire) {
-            charging_ = false;
-            fireShot(*w, chargePower_);
-            settled_ = false;
+        if (!weaponCharges(weapon_)) {
+            if (fire && !was && wormsSettled() && !charging_) {
+                fireShot(*w, kChargeMax);
+                settled_ = false;
+            }
+        } else {
+            if (fire && !charging_ && wormsSettled()) {
+                charging_ = true;
+                chargePower_ = kChargeMin;
+            }
+            if (charging_ && fire) chargePower_ = std::min(kChargeMax, chargePower_ + kChargeStep);
+            if (charging_ && was && !fire) {
+                charging_ = false;
+                fireShot(*w, chargePower_);
+                settled_ = false;
+            }
         }
     }
 
@@ -468,6 +666,9 @@ std::string Game::pictureJson() const {
       << ",\"charging\":" << (charging_ ? "true" : "false")
       << ",\"chargePower\":" << chargePower_
       << ",\"weapon\":" << weapon_
+      << ",\"weaponName\":\"" << weaponName(weapon_) << "\""
+      << ",\"map\":" << mapId_
+      << ",\"mapName\":\"" << mapName(mapId_) << "\""
       << ",\"heights\":[";
     for (int x = 0; x < kW; x++) {
         if (x) o << ",";

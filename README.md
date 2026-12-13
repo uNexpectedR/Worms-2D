@@ -11,7 +11,7 @@ This tree is the Basecamp package (`core/` + `ui/`). Gameplay lives in `core/src
 | UI | `worms` | `ui/` | `mkLogosQmlModule` |
 | Core | `worms_core` | `core/` | `mkLogosModule` |
 
-The UI flake input is `worms_core.url = "path:../core"` (must match the UI dependency name). Builder pin: `github:logos-co/logos-module-builder/0.3.1`.
+The UI flake input is `worms_core.url = "path:../core"` (must match the UI dependency name). Builder pin: `github:logos-co/logos-module-builder/0.3.1`. Core also pins `delivery_module` `v0.4.0` (skyway) and follows `rln_module`.
 
 ## Portable LGX (`nix build '.#lgx-portable'`)
 
@@ -35,7 +35,7 @@ Basecamp does not take a git clone URL. Paste this catalog identity card in Pack
 
 https://raw.githubusercontent.com/uNexpectedR/Worms-2D/main/logos-repo.json
 
-`indexUrl` is the rolling GitHub `index` release (schemaVersion 2), same as logos-tower. `worms_core` 0.1.1 includes `darwin-arm64` (`worms_core_plugin.dylib`) and `linux-amd64` (`worms_core_plugin.so`) from `lgx merge` of per-platform `nix build '.#lgx-portable'`. `trustedSigners` is empty.
+`indexUrl` is the rolling GitHub `index` release (schemaVersion 2), same as logos-tower. `worms_core` 0.1.2 includes `darwin-arm64` (`worms_core_plugin.dylib`) and `linux-amd64` (`worms_core_plugin.so`) from `lgx merge` of per-platform `nix build '.#lgx-portable'`. `trustedSigners` is empty. Online Match needs `delivery_module` (>= 0.4.0) on the host.
 
 ## Modes (1P / 2P / Online)
 
@@ -45,9 +45,9 @@ The start overlay in `ui/qml/Main.qml` (covers GameShell's Play/Practice):
 | --- | --- | --- |
 | 1P vs AI | `GameShell.start(true)` → `newGame({"practice":true})` | Team 1 is the local AI |
 | 2P Hot-Seat | `GameShell.start(false)` → `newGame({})` | Both teams, one keyboard |
-| Online Match (Room Code) | **not wired** | See [docs/online-room.md](docs/online-room.md) |
+| Online Match (Room Code) | `newGame({"room","team","seed"?})` then `frame` | Local team on Delivery topic `/gk-worms/1/room/{code}/json`; remote bits applied in Host |
 
-gamekit Delivery (`delivery_module` via `gk::DeliveryNode`) is arcade public chat (`/gk-arcade/1/lobby/json`) and score topics, not per-turn match sync. `worms_core` has no `delivery_module` dependency. Do not fake a network path. The Join room control stays disabled until that hook is implemented.
+See [docs/online-room.md](docs/online-room.md). Join as Red or Blue with the same room code. `GameShell.qml` is not edited.
 
 ## CMake smoke (`g++-13`, no Nix / no Qt)
 
@@ -70,7 +70,9 @@ Gamekit has no create/join lobby. Two humans share one keyboard. GameShell `star
 
 Turns last 20–30 s at 30 Hz. After a shot settles or the timer hits 0, the other team plays. Match over: `over:true` plus `winningTeam` (0 or 1) when one team is all 0 HP or drowned; `won` is true for a decisive match. Rematch is GameShell `start(false)` → `newGame("{}")`.
 
-Controls (from the view): ←→/AD walk · ↑↓ aim · Space charge/fire · Q bazooka · E grenade · P pause · Esc give up.
+Controls (from the view): ←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle weapons · 1 Bazooka (wind) · 2 Grenade (bounce+fuse) · 3 Shotgun · 4 Fire Punch · 5 Air Strike · 6 Holy Grenade · P pause · Esc give up.
+
+Five maps (Hills, Islands, Cliffs, Cavern, Mesa) or Random. `newGame` accepts `"map":0–4` or `"map":"random"`. Overlay lets you pick before 1P / 2P / Online.
 
 ## GameShell is gamekit-compatible
 
