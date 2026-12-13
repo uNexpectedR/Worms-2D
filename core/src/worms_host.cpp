@@ -1,5 +1,6 @@
 #include "worms_host.h"
 
+#include <cstdlib>
 #include <sstream>
 
 namespace worms {
@@ -11,7 +12,7 @@ bool jsonTrue(const std::string& j, const char* key) {
 
 std::string err(const std::string& e) { return std::string("{\"ok\":false,\"error\":\"") + e + "\"}"; }
 
-std::string envelope(const Game& g) {
+std::string envelope(const Game& g, const std::string& extra = {}) {
     std::ostringstream o;
     o << "{\"ok\":true"
       << ",\"tick\":" << g.tick()
@@ -28,14 +29,34 @@ std::string envelope(const Game& g) {
     else o << ",\"check\":{\"state\":\"\"}";
     o << ",\"stage\":{\"w\":" << kW << ",\"h\":" << kH << "},"
       << g.pictureJson()
+      << extra
       << "}";
     return o.str();
+}
+
+int jsonInt(const std::string& j, const char* key, int fallback) {
+    const std::string k = std::string("\"") + key + "\":";
+    auto p = j.find(k);
+    if (p == std::string::npos) return fallback;
+    return (int)std::strtol(j.c_str() + p + (int)k.size(), nullptr, 10);
 }
 
 }  // namespace
 
 Host::Host(HostConfig cfg) : cfg_(std::move(cfg)) {
     if (!cfg_.input) cfg_.input = defaultInput;
+}
+
+Host::~Host() {
+    if (cfg_.room) cfg_.room->leave();
+}
+
+std::string Host::roomExtra() const {
+    if (room_.empty()) return {};
+    std::ostringstream o;
+    o << ",\"room\":\"" << room_ << "\",\"localTeam\":" << localTeam_;
+    if (cfg_.room) o << ",\"delivery\":\"" << cfg_.room->status(topic_) << "\"";
+    return o.str();
 }
 
 std::string Host::snapshot() {
@@ -50,8 +71,54 @@ std::string Host::snapshot() {
 std::string Host::newGame(const std::string& optionsJson) {
     std::lock_guard<std::mutex> l(mu_);
     liveOk_ = false;
-    const uint32_t seed = parseSeed(optionsJson, (uint32_t)(0x51EDu ^ (nextId_ * 0x9E3779B9u)));
+    if (cfg_.room) cfg_.room->leave();
+    room_.clear();
+    topic_.clear();
+    remoteBits_.clear();
+    lastEnvelope_.clear();
+    localTeam_ = 0;
+
+    const std::string room = sanitizeRoom(parseJsonString(optionsJson, "room"));
     const bool practice = jsonTrue(optionsJson, "practice");
+    uint32_t seed = parseSeed(optionsJson, 0);
+
+    if (!room.empty()) {
+        if (!cfg_.room) {
+            return err("delivery_module APIs missing at compile (logos_lp_client.h / gk::DeliveryNode)");
+        }
+        if (practice) return err("room match is not practice");
+        topic_ = "/gk-worms/1/room/" + room + "/json";
+        std::string why;
+        if (!cfg_.room->join(topic_, why)) {
+            return err(why.empty() ? "delivery join failed" : why);
+        }
+        room_ = room;
+        localTeam_ = jsonInt(optionsJson, "team", 0) == 1 ? 1 : 0;
+        if (!seed) seed = seedFromRoom(room);
+        live_.reset(seed, false);
+        liveId_ = "w" + std::to_string(nextId_++);
+        liveOk_ = true;
+        std::ostringstream o;
+        o << "{\"ok\":true,\"gameId\":\"" << liveId_ << "\""
+          << ",\"params\":{}"
+          << ",\"pow\":{\"bits\":0}"
+          << ",\"goal\":0"
+          << ",\"tickHz\":" << kTickHz
+          << ",\"scored\":false"
+          << ",\"claimable\":false"
+          << ",\"practice\":false"
+          << ",\"beacon\":null"
+          << ",\"threads\":1"
+          << ",\"seed\":" << live_.seed
+          << ",\"width\":" << kW << ",\"height\":" << kH
+          << ",\"stage\":{\"w\":" << kW << ",\"h\":" << kH << "},"
+          << live_.pictureJson()
+          << roomExtra()
+          << "}";
+        return o.str();
+    }
+
+    if (!seed) seed = (uint32_t)(0x51EDu ^ (nextId_ * 0x9E3779B9u));
     live_.reset(seed, practice);
     liveId_ = "w" + std::to_string(nextId_++);
     liveOk_ = true;
@@ -80,6 +147,41 @@ std::string Host::frame(const std::string& gameId, const std::string& inputJson)
     int bits = cfg_.input(inputJson);
     const int side = parseTeam(inputJson);
     if (side >= 0 && side != live_.activeTeam_) bits = kNone;
+    if (bits < 0) bits = live_.lastInput_;
+
+    if (!room_.empty() && cfg_.room) {
+        for (const auto& m : cfg_.room->take()) {
+            if (m.team == localTeam_) continue;
+            if (m.seed && m.seed != live_.seed) continue;
+            if (m.tick < live_.tick()) continue;
+            remoteBits_[m.tick] = m.bits;
+        }
+        const int64_t tick = live_.tick();
+        const bool ours = live_.activeTeam_ == localTeam_;
+        if (ours) {
+            std::ostringstream msg;
+            msg << "{\"t\":\"gk-worms-in\",\"tick\":" << tick
+                << ",\"team\":" << localTeam_
+                << ",\"bits\":" << bits
+                << ",\"seed\":" << live_.seed << "}";
+            std::string why;
+            cfg_.room->sendJson(topic_, msg.str(), why);
+            live_.step(bits);
+            lastEnvelope_ = envelope(live_, roomExtra());
+            return lastEnvelope_;
+        }
+        auto it = remoteBits_.find(tick);
+        if (it == remoteBits_.end()) {
+            if (lastEnvelope_.empty()) lastEnvelope_ = envelope(live_, roomExtra());
+            return lastEnvelope_;
+        }
+        const int remote = it->second;
+        remoteBits_.erase(it);
+        live_.step(remote);
+        lastEnvelope_ = envelope(live_, roomExtra());
+        return lastEnvelope_;
+    }
+
     live_.step(bits);
     return envelope(live_);
 }
@@ -87,6 +189,11 @@ std::string Host::frame(const std::string& gameId, const std::string& inputJson)
 std::string Host::abandon(const std::string& gameId) {
     std::lock_guard<std::mutex> l(mu_);
     if (liveOk_ && liveId_ == gameId) liveOk_ = false;
+    if (cfg_.room) cfg_.room->leave();
+    room_.clear();
+    topic_.clear();
+    remoteBits_.clear();
+    lastEnvelope_.clear();
     return "{\"ok\":true}";
 }
 
@@ -142,9 +249,10 @@ std::string Host::claimStatus(const std::string& gameId) {
     return "{\"ok\":true,\"available\":false,\"state\":\"\"}";
 }
 
-std::unique_ptr<Host> makeHost() {
+std::unique_ptr<Host> makeHost(std::unique_ptr<RoomNet> room) {
     HostConfig c;
     c.input = defaultInput;
+    c.room = std::move(room);
     return std::make_unique<Host>(std::move(c));
 }
 

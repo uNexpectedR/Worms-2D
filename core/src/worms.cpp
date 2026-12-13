@@ -76,6 +76,40 @@ uint32_t parseSeed(const std::string& optionsJson, uint32_t fallback) {
     return (uint32_t)std::strtoul(optionsJson.c_str() + p + 7, nullptr, 10);
 }
 
+std::string parseJsonString(const std::string& j, const char* key) {
+    const std::string k = std::string("\"") + key + "\":";
+    auto p = j.find(k);
+    if (p == std::string::npos) return {};
+    p += k.size();
+    while (p < j.size() && std::isspace(static_cast<unsigned char>(j[p]))) p++;
+    if (p >= j.size() || j[p] != '"') return {};
+    p++;
+    std::string out;
+    while (p < j.size() && j[p] != '"') {
+        if (j[p] == '\\' && p + 1 < j.size()) { out += j[p + 1]; p += 2; continue; }
+        out += j[p++];
+    }
+    return out;
+}
+
+std::string sanitizeRoom(const std::string& raw) {
+    std::string o;
+    for (unsigned char c : raw) {
+        if (std::isalnum(c) || c == '-' || c == '_') o += (char)c;
+        if (o.size() >= 32) break;
+    }
+    return o;
+}
+
+uint32_t seedFromRoom(const std::string& room) {
+    uint32_t s = 2166136261u;
+    for (unsigned char c : room) {
+        s ^= c;
+        s *= 16777619u;
+    }
+    return s ? s : 1u;
+}
+
 bool Game::solid(int x, int y) const {
     if (x < 0 || x >= kW || y < 0) return true;
     if (y >= kH) return true;

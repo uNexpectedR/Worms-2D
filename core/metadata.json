@@ -2,17 +2,28 @@
   "name": "worms_core",
   "display_name": "Worms Core",
   "icon": "icon.png",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "core",
   "interface": "universal",
   "category": "games",
-  "description": "Worms on gamekit: 2D turn-based match (heightmap, bazooka/grenade, craters) behind GameShell newGame/frame/abandon.",
+  "description": "Worms on gamekit: 2D turn-based match (heightmap, bazooka/grenade, craters) behind GameShell newGame/frame/abandon. Online rooms use delivery_module via gk::DeliveryNode.",
   "main": "worms_core_plugin",
-  "dependencies": [],
+  "dependencies": [
+    {
+      "name": "delivery_module",
+      "version": ">=0.4.0"
+    }
+  ],
   "nix": {
     "packages": {
-      "build": [],
-      "runtime": []
+      "build": [
+        "libsodium",
+        "curl"
+      ],
+      "runtime": [
+        "libsodium",
+        "curl"
+      ]
     },
     "external_libraries": [],
     "cmake": {
@@ -22,13 +33,28 @@
         "src/worms.cpp",
         "src/worms_host.h",
         "src/worms_host.cpp",
+        "src/worms_room.h",
+        "src/worms_room.cpp",
         "src/worms_core_impl.h",
-        "src/worms_core_impl.cpp"
+        "src/worms_core_impl.cpp",
+        "gk/delivery_node.h",
+        "gk/delivery_node.cpp",
+        "gk/delivery_health.h",
+        "gk/delivery_transport.hpp",
+        "gk/segment_compat.hpp",
+        "gk/rln_claim.h",
+        "gk/claimer.h",
+        "gk/b64.h",
+        "gk/b64.cpp"
       ],
       "extra_include_dirs": [
-        "src"
+        "src",
+        "gk"
       ],
       "extra_link_libraries": []
     }
-  }
+  },
+  "optional_dependencies": [
+    "rln_module"
+  ]
 }

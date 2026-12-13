@@ -12,7 +12,7 @@ GameShell {
     focus: true
     coreName: "worms_core"
     title: "Worms"
-    blurb: "1P vs AI, 2P hot-seat on one keyboard, or an Online Match room when Delivery can carry turns. Hold fire to charge."
+    blurb: "1P vs AI, 2P hot-seat on one keyboard, or an Online Match on a Logos Delivery room. Hold fire to charge."
     help: "←→/AD walk · ↑↓ aim · Space charge/fire · Q bazooka · E grenade · P pause · Esc give up"
     panelWidth: 280
     wonText: function (f) {
@@ -22,7 +22,7 @@ GameShell {
     whyText: function (f) { return (f && f.why) ? f.why : "Match over." }
     Component.onCompleted: root.forceActiveFocus()
     inputFn: function () {
-        return {
+        const o = {
             left: root.kLeft,
             right: root.kRight,
             up: root.kUp,
@@ -30,6 +30,8 @@ GameShell {
             fire: root.kFire,
             weapon: root.kWeapon
         }
+        if (root.onlineTeam >= 0) o.team = root.onlineTeam
+        return o
     }
     keyFn: function (e, down) { return root.key(e, down) }
     onFrame: function (f) {
@@ -45,6 +47,28 @@ GameShell {
     property bool kFire: false
     property var kWeapon: false
     property bool showOnline: false
+    property int onlineTeam: -1
+    function startOnline(team) {
+        const code = (roomCode.text || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32)
+        if (!code) { root.message = "Need a room code."; return }
+        const t = team === 1 ? 1 : 0
+        root.onlineTeam = t
+        root.showOnline = false
+        root.forceActiveFocus()
+        root.screen = "starting"; root.message = ""; root.fr = null; root.paused = false; root.posted = ""; root.postedNick = ""; root.claimSt = { state: "" }
+        if (root.nickEdit !== root.savedNick) root.saveNick()
+        const opts = JSON.stringify({ room: code, team: t })
+        root.call("newGame", [opts], function (raw) {
+            const r = root.parse(raw)
+            if (!r || !r.ok) { root.screen = "start"; root.message = (r && r.error) || (root.coreName + " did not answer."); root.onlineTeam = -1; return }
+            root.info = r
+            root.prepareFn(r, function () {
+                root.screen = "play"
+                root.started()
+                root.forceActiveFocus()
+            }, function (why) { root.screen = "start"; root.message = why; root.onlineTeam = -1 })
+        })
+    }
     onActiveFocusChanged: if (!activeFocus) { kLeft = kRight = kUp = kDown = kFire = false; kWeapon = false }
     function key(e, down) {
         const k = e.key
@@ -641,14 +665,14 @@ GameShell {
                 }
                 LogosButton {
                     text: "New Match"
-                    onClicked: root.start(false)
+                    onClicked: { root.onlineTeam = -1; root.start(false) }
                 }
             }
         }
     }
 
     // Covers GameShell's stock Play/Practice start (stage is hidden on "start").
-    // 1P / 2P use GameShell.start; Online is documented, not a fake network path.
+    // 1P / 2P use GameShell.start; Online calls newGame({room,team}) without editing GameShell.qml.
     Item {
         id: modeOverlay
         parent: root
@@ -691,19 +715,19 @@ GameShell {
                     horizontalAlignment: Text.AlignHCenter
                     color: "#e8efe9"
                     font.pixelSize: 13
-                    text: root.screen === "starting" ? "Starting…" : "Pick a mode. Online needs Logos Delivery on a room topic; this build does not wire it."
+                    text: root.screen === "starting" ? "Starting…" : (root.message ? root.message : "Pick a mode. Online Match publishes your team's inputs on Logos Delivery.")
                 }
                 LogosButton {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "1P vs AI"
                     enabled: root.screen === "start"
-                    onClicked: { root.showOnline = false; root.start(true) }
+                    onClicked: { root.showOnline = false; root.onlineTeam = -1; root.start(true) }
                 }
                 LogosButton {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "2P Hot-Seat"
                     enabled: root.screen === "start"
-                    onClicked: { root.showOnline = false; root.start(false) }
+                    onClicked: { root.showOnline = false; root.onlineTeam = -1; root.start(false) }
                 }
                 LogosButton {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -726,13 +750,23 @@ GameShell {
                     Text {
                         width: parent.width
                         wrapMode: Text.Wrap
-                        color: "#e8b04a"
+                        color: "#c8d4cc"
                         font.pixelSize: 12
-                        text: "No match sync: gamekit GameShell only calls newGame(practice) and frame(gameId, input) on worms_core. Delivery is arcade chat + scores (delivery_module), not turns. See docs/online-room.md."
+                        text: "Same room code + one Red and one Blue. Topic /gk-worms/1/room/{code}/json. Needs delivery_module on the host. 1P and 2P stay local."
                     }
-                    LogosButton {
-                        text: "Join room"
-                        enabled: false
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: 8
+                        LogosButton {
+                            text: "Join as Red"
+                            enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
+                            onClicked: root.startOnline(0)
+                        }
+                        LogosButton {
+                            text: "Join as Blue"
+                            enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
+                            onClicked: root.startOnline(1)
+                        }
                     }
                 }
             }

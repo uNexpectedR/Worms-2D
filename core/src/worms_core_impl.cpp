@@ -4,7 +4,7 @@
 struct WormsCorePrivate { std::unique_ptr<worms::Host> host; };
 
 WormsCoreImpl::WormsCoreImpl() : d(new WormsCorePrivate) {
-    d->host = worms::makeHost();
+    d->host = worms::makeHost(worms::makeDeliveryRoom());
 }
 WormsCoreImpl::~WormsCoreImpl() { delete d; }
 

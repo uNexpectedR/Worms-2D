@@ -5,19 +5,32 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Every C++ source. nix build '.#lgx-portable' uses metadata.json extra_sources
-# (worms.h / worms.cpp / worms_host.h / worms_host.cpp / worms_core_impl.h / worms_core_impl.cpp).
+# plus CMakeLists logos_module SOURCES. gk/ DeliveryNode is module-only (needs Logos SDK).
 # Module names: metadata name worms_core; UI module worms.
 set(WORMS_HOST_SOURCES
     src/worms.cpp
     src/worms_host.cpp
+    src/worms_room.cpp
 )
 set(WORMS_MODULE_HEADERS
     src/worms.h
     src/worms_host.h
+    src/worms_room.h
     src/worms_core_impl.h
 )
 set(WORMS_GLUE_SOURCES
     src/worms_core_impl.cpp
+)
+set(WORMS_GK_SOURCES
+    gk/delivery_node.h
+    gk/delivery_node.cpp
+    gk/delivery_health.h
+    gk/delivery_transport.hpp
+    gk/segment_compat.hpp
+    gk/rln_claim.h
+    gk/claimer.h
+    gk/b64.h
+    gk/b64.cpp
 )
 set(WORMS_TEST_SOURCES
     test/host_smoke.cpp
@@ -41,8 +54,15 @@ if(LOGOS_MODULE_CMAKE)
             ${WORMS_MODULE_HEADERS}
             ${WORMS_HOST_SOURCES}
             ${WORMS_GLUE_SOURCES}
-        INCLUDE_DIRS src
+            ${WORMS_GK_SOURCES}
+        INCLUDE_DIRS src gk
     )
+    find_path(SODIUM_INCLUDE_DIR sodium.h REQUIRED)
+    find_library(SODIUM_LIBRARY NAMES sodium libsodium REQUIRED)
+    target_include_directories(${MODULE_NAME}_module_plugin PRIVATE ${SODIUM_INCLUDE_DIR} gk)
+    target_link_libraries(${MODULE_NAME}_module_plugin PRIVATE ${SODIUM_LIBRARY})
+    find_package(CURL REQUIRED)
+    target_link_libraries(${MODULE_NAME}_module_plugin PRIVATE CURL::libcurl)
 endif()
 
 # Standalone Host (no Logos SDK): GameShell contract smoke + PPM.

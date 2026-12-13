@@ -114,5 +114,8 @@ struct Game {
 int defaultInput(const std::string& inputJson);
 int parseTeam(const std::string& inputJson);
 uint32_t parseSeed(const std::string& optionsJson, uint32_t fallback);
+std::string parseJsonString(const std::string& j, const char* key);
+std::string sanitizeRoom(const std::string& raw);
+uint32_t seedFromRoom(const std::string& room);
 
 }

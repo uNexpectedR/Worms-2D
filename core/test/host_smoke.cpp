@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -451,5 +452,97 @@ int main(int argc, char** argv) {
     }
     std::cout << "practice aiTeam=" << sawAiTeam << " aiProj=" << sawAiProj
               << " aiCrater=" << sawAiCrater << " humanChargeOnAi=" << humanChargeDuringAi << "\n";
+
+    // Room without Delivery APIs (standalone has no logos_lp_client.h): honest error.
+    const std::string noNet = host->newGame("{\"room\":\"alpha\",\"team\":0}");
+    if (noNet.find("\"ok\":false") == std::string::npos || noNet.find("delivery") == std::string::npos) {
+        std::cerr << "room without Delivery must error: " << noNet.substr(0, 240) << "\n";
+        return 1;
+    }
+    std::cout << "room missing-api error ok\n";
+
+    struct FakeRoom final : worms::RoomNet {
+        bool join(const std::string& topic, std::string& why) override {
+            topic_ = topic; why.clear(); return true;
+        }
+        void leave() override { topic_.clear(); }
+        bool sendJson(const std::string&, const std::string& json, std::string& why) override {
+            sent.push_back(json); why.clear(); return true;
+        }
+        std::string status(const std::string&) override { return "ready"; }
+        std::vector<worms::RoomBits> take() override {
+            auto o = q; q.clear(); return o;
+        }
+        void inject(int64_t tick, int team, int bits, uint32_t seed) {
+            worms::RoomBits m; m.tick = tick; m.team = team; m.bits = bits; m.seed = seed;
+            q.push_back(m);
+        }
+        std::string topic_;
+        std::vector<std::string> sent;
+        std::vector<worms::RoomBits> q;
+    };
+
+    auto* fake = new FakeRoom();
+    auto net = std::unique_ptr<worms::RoomNet>(fake);
+    auto online = worms::makeHost(std::move(net));
+    const std::string ngR = online->newGame("{\"room\":\"alpha-1\",\"team\":0}");
+    if (ngR.find("\"ok\":true") == std::string::npos) {
+        std::cerr << "room newGame " << ngR.substr(0, 240) << "\n";
+        return 1;
+    }
+    if (field(ngR, "room") != "alpha-1" || fieldInt(ngR, "localTeam") != 0) {
+        std::cerr << "room fields " << ngR.substr(0, 240) << "\n";
+        return 1;
+    }
+    const uint32_t roomSeed = (uint32_t)fieldInt(ngR, "seed");
+    if (!roomSeed) {
+        std::cerr << "room seed missing\n";
+        return 1;
+    }
+    const std::string idR = field(ngR, "gameId");
+    last = online->frame(idR, keys(false, true, false, false, false, -1, 0));
+    if (last.find("\"ok\":true") == std::string::npos) {
+        std::cerr << "room frame " << last.substr(0, 180) << "\n";
+        return 1;
+    }
+    if (fake->sent.empty() || fake->sent.back().find("\"t\":\"gk-worms-in\"") == std::string::npos) {
+        std::cerr << "expected local publish\n";
+        return 1;
+    }
+    const int tickAfter = fieldInt(last, "tick");
+    if (tickAfter < 1) {
+        std::cerr << "ours should step\n";
+        return 1;
+    }
+
+    auto online1 = [&]() {
+        auto* f1 = new FakeRoom();
+        auto n1 = std::unique_ptr<worms::RoomNet>(f1);
+        auto h1 = worms::makeHost(std::move(n1));
+        const std::string ng1 = h1->newGame("{\"room\":\"alpha-1\",\"team\":1}");
+        if (ng1.find("\"ok\":true") == std::string::npos) {
+            std::cerr << "team1 newGame " << ng1.substr(0, 180) << "\n";
+            return 1;
+        }
+        const std::string id1 = field(ng1, "gameId");
+        last = ng1;
+        const int t0 = fieldInt(last, "tick");
+        last = h1->frame(id1, keys(false, false, false, false, false, -1, 1));
+        if (fieldInt(last, "tick") != t0) {
+            std::cerr << "remote turn must wait without bits\n";
+            return 1;
+        }
+        f1->inject(t0, 0, 0, roomSeed);
+        last = h1->frame(id1, keys(false, false, false, false, false, -1, 1));
+        if (fieldInt(last, "tick") != t0 + 1) {
+            std::cerr << "remote bits should step tick=" << fieldInt(last, "tick")
+                      << " want " << (t0 + 1) << "\n";
+            return 1;
+        }
+        std::cout << "room lockstep wait+apply ok seed=" << roomSeed << "\n";
+        return 0;
+    };
+    if (online1() != 0) return 1;
+
     return 0;
 }

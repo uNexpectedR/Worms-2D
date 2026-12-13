@@ -2,10 +2,10 @@
   "name": "worms",
   "display_name": "Worms",
   "icon": "icon.png",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "type": "ui_qml",
   "category": "games",
-  "description": "Worms on Logos Basecamp: GameShell view over worms_core. Canvas draws terrain, craters, worms, aim, charge, projectile, wind, and team HP.",
+  "description": "Worms on Logos Basecamp: GameShell view over worms_core. 1P vs AI, 2P hot-seat, or an Online Match room on Logos Delivery.",
   "view": "qml/Main.qml",
   "dependencies": [
     "worms_core"
