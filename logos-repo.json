@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "worms-2d",
+  "displayName": "Worms",
+  "description": "2D turn-based Worms on Logos Basecamp (hot-seat or practice).",
+  "homepage": "https://github.com/uNexpectedR/Worms-2D",
+  "indexUrl": "https://raw.githubusercontent.com/uNexpectedR/Worms-2D/main/index.json",
+  "trustedSigners": []
+}

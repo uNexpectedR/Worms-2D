@@ -26,8 +26,16 @@ nix build '.#lgx-portable'
 
 cd ../ui
 nix build '.#lgx-portable'
-# result/logos-worms-module-lib.lgx
+# result/logos-worms-module.lgx
 ```
+
+## Basecamp catalog
+
+Basecamp does not take a git clone URL. Paste this catalog identity card in Package Repositories:
+
+https://raw.githubusercontent.com/uNexpectedR/Worms-2D/main/logos-repo.json
+
+`indexUrl` is `index.json` on this branch (schemaVersion 2). It lists unsigned `worms` and `worms_core` portable `.lgx` from GitHub release `v0.1.0`. `trustedSigners` is empty, same as logos-tower.
 
 ## CMake smoke (`g++-13`, no Nix / no Qt)
 
