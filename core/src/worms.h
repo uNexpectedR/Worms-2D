@@ -70,6 +70,10 @@ struct Crater {
     float x = 0, y = 0, r = (float)kCraterR;
 };
 
+struct Ledge {
+    float x = 0, y = 0, w = 48, h = 14;
+};
+
 struct Proj {
     bool active = false;
     float x = 0, y = 0, vx = 0, vy = 0;
@@ -83,6 +87,8 @@ struct Game {
     int lastInput_ = kNone;
     int heights_[kW]{};
     std::vector<Crater> craters_;
+    std::vector<Ledge> ledges_;
+    int nLevels_ = 2;
     std::vector<Worm> worms_;
     Proj proj_;
     int activeTeam_ = 0;
@@ -115,6 +121,7 @@ struct Game {
 
     bool solid(int x, int y) const;
     int surfaceY(int x) const;
+    int standY(int x, int nearY) const;
     Worm* active();
     const Worm* active() const;
     void walk(Worm& w, int dir);

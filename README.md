@@ -35,7 +35,7 @@ Basecamp does not take a git clone URL. Paste this catalog identity card in Pack
 
 https://raw.githubusercontent.com/uNexpectedR/Worms-2D/main/logos-repo.json
 
-`indexUrl` is the rolling GitHub `index` release (schemaVersion 2), same as logos-tower. `worms_core` 0.1.3 includes `darwin-arm64` (`worms_core_plugin.dylib`) and `linux-amd64` (`worms_core_plugin.so`) from `lgx merge` of per-platform `nix build '.#lgx-portable'`. `trustedSigners` is empty. Online Match needs `delivery_module` (>= 0.4.0) on the host.
+`indexUrl` is the rolling GitHub `index` release (schemaVersion 2), same as logos-tower. `worms_core` 0.1.4 includes `darwin-arm64` (`worms_core_plugin.dylib`) and `linux-amd64` (`worms_core_plugin.so`) from `lgx merge` of per-platform `nix build '.#lgx-portable'`. `trustedSigners` is empty. Online Match needs `delivery_module` (>= 0.4.0) on the host.
 
 ## Modes (1P / 2P / 4P / Online)
 
@@ -73,7 +73,7 @@ Turns last 20–30 s at 30 Hz. After a shot settles or the timer hits 0, the nex
 
 Controls (from the view): ←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle weapons · 1 Bazooka (wind) · 2 Grenade (bounce+fuse) · 3 Shotgun · 4 Fire Punch · 5 Air Strike · 6 Holy Grenade · P pause · Esc give up.
 
-Five maps (Hills, Islands, Cliffs, Cavern, Mesa) or Random. `newGame` accepts `"map":0–4` or `"map":"random"`. Overlay lets you pick before 1P / 2P / Online.
+Five maps (Hills, Islands, Cliffs, Cavern, Mesa) or Random, with 2–4 stacked levels. `newGame` accepts `"map":0–4` or `"map":"random"`. Overlay groups map pick and play modes. Default view is zoomed out (`+/−` or on-screen buttons).
 
 ## GameShell is gamekit-compatible
 
