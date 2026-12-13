@@ -1,0 +1,29 @@
+{
+  "name": "worms",
+  "display_name": "Worms",
+  "icon": "icon.png",
+  "version": "0.1.0",
+  "type": "ui_qml",
+  "category": "games",
+  "description": "Worms on Logos Basecamp: GameShell view over worms_core. Canvas draws terrain, craters, worms, aim, charge, projectile, wind, and team HP.",
+  "view": "qml/Main.qml",
+  "dependencies": [
+    "worms_core"
+  ],
+  "nix": {
+    "packages": {
+      "build": [],
+      "runtime": []
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [
+        "qml/Main.qml",
+        "qml/GameShell.qml"
+      ],
+      "extra_include_dirs": [],
+      "extra_link_libraries": []
+    }
+  }
+}

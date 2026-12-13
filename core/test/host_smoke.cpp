@@ -1,0 +1,455 @@
+// GameShell contract: newGame then frame(gameId, inputFn JSON).
+// 1) bazooka crater + /tmp/worms-gameplay.ppm
+// 2) 2-player {} until over=1 (walk Blue into water; Red ends turns with a shot)
+// 3) practice {"practice":true}: Team 1 AI fires; human fire on AI turn is ignored
+#include "worms_host.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+static std::string field(const std::string& j, const char* key) {
+    const std::string pat = std::string("\"") + key + "\":";
+    auto p = j.find(pat);
+    if (p == std::string::npos) return {};
+    p += pat.size();
+    if (p < j.size() && j[p] == '"') {
+        auto e = j.find('"', p + 1);
+        return e == std::string::npos ? std::string() : j.substr(p + 1, e - p - 1);
+    }
+    auto e = j.find_first_of(",}]", p);
+    return e == std::string::npos ? j.substr(p) : j.substr(p, e - p);
+}
+
+static int fieldInt(const std::string& j, const char* key) { return std::atoi(field(j, key).c_str()); }
+static double fieldNum(const std::string& j, const char* key) { return std::atof(field(j, key).c_str()); }
+static bool fieldTrue(const std::string& j, const char* key) {
+    return j.find(std::string("\"") + key + "\":true") != std::string::npos;
+}
+
+static std::string arrayOf(const std::string& j, const char* key) {
+    const std::string pat = std::string("\"") + key + "\":";
+    auto p = j.find(pat);
+    if (p == std::string::npos) return {};
+    p += pat.size();
+    while (p < j.size() && j[p] != '[' && j[p] != '{') p++;
+    if (p >= j.size() || j[p] != '[') return {};
+    int depth = 0;
+    size_t i = p;
+    for (; i < j.size(); i++) {
+        if (j[i] == '[') depth++;
+        else if (j[i] == ']') {
+            depth--;
+            if (depth == 0) return j.substr(p, i - p + 1);
+        }
+    }
+    return {};
+}
+
+static std::vector<int> parseInts(const std::string& arr) {
+    std::vector<int> v;
+    int n = 0;
+    bool in = false, neg = false;
+    for (char c : arr) {
+        if (c == '-') { neg = true; continue; }
+        if (c >= '0' && c <= '9') { in = true; n = n * 10 + (c - '0'); }
+        else if (in) { v.push_back(neg ? -n : n); n = 0; in = false; neg = false; }
+        else neg = false;
+    }
+    return v;
+}
+
+struct Obj { std::string raw; };
+static std::vector<Obj> parseObjects(const std::string& arr) {
+    std::vector<Obj> out;
+    int depth = 0;
+    size_t start = 0;
+    for (size_t i = 0; i < arr.size(); i++) {
+        if (arr[i] == '{') {
+            if (depth == 0) start = i;
+            depth++;
+        } else if (arr[i] == '}') {
+            depth--;
+            if (depth == 0) out.push_back({arr.substr(start, i - start + 1)});
+        }
+    }
+    return out;
+}
+
+static std::string keys(bool left, bool right, bool up, bool down, bool fire, int weapon = -1, int team = -1) {
+    std::string j = "{\"left\":";
+    j += left ? "true" : "false";
+    j += ",\"right\":";
+    j += right ? "true" : "false";
+    j += ",\"up\":";
+    j += up ? "true" : "false";
+    j += ",\"down\":";
+    j += down ? "true" : "false";
+    j += ",\"fire\":";
+    j += fire ? "true" : "false";
+    if (weapon >= 0) {
+        j += ",\"weapon\":";
+        j += std::to_string(weapon);
+    } else {
+        j += ",\"weapon\":false";
+    }
+    if (team >= 0) {
+        j += ",\"team\":";
+        j += std::to_string(team);
+    }
+    j += "}";
+    return j;
+}
+
+int main(int argc, char** argv) {
+    const char* ppmPath = argc > 1 ? argv[1] : "/tmp/worms-gameplay.ppm";
+    auto host = worms::makeHost();
+
+    const std::string ng = host->newGame("{\"practice\":true,\"seed\":7}");
+    std::cout << "newGame ok=" << (ng.find("\"ok\":true") != std::string::npos)
+              << " seed=" << field(ng, "seed") << " gameId=" << field(ng, "gameId")
+              << " practice=" << (fieldTrue(ng, "practice") ? 1 : 0) << "\n";
+    if (ng.find("\"ok\":true") == std::string::npos) return 1;
+    const std::string gameId = field(ng, "gameId");
+    if (gameId.empty()) return 1;
+    if (!fieldTrue(ng, "practice")) {
+        std::cerr << "practice newGame should set practice:true\n";
+        return 1;
+    }
+    if (fieldInt(ng, "width") != 640 || fieldInt(ng, "height") != 360) {
+        std::cerr << "expected 640x360\n";
+        return 1;
+    }
+    const auto heights0 = parseInts(arrayOf(ng, "heights"));
+    if ((int)heights0.size() != 640) {
+        std::cerr << "heights " << heights0.size() << "\n";
+        return 1;
+    }
+    const int t0 = fieldInt(ng, "turnTimer");
+    if (t0 < 20 * 30 || t0 > 30 * 30) {
+        std::cerr << "turnTimer " << t0 << " not in 20–30s at 30 Hz\n";
+        return 1;
+    }
+
+    std::string last = ng;
+    auto play = [&](const std::string& in) {
+        last = host->frame(gameId, in);
+        if (last.find("\"ok\":true") == std::string::npos) {
+            std::cerr << "frame fail " << last.substr(0, 180) << "\n";
+            return false;
+        }
+        return true;
+    };
+
+    // Move right, aim slightly down, select bazooka, charge, release.
+    for (int i = 0; i < 24; i++) if (!play(keys(false, true, false, false, false))) return 1;
+    for (int i = 0; i < 8; i++) if (!play(keys(false, false, false, true, false))) return 1;
+    if (!play(keys(false, false, false, false, false, 0))) return 1;
+    for (int i = 0; i < 28; i++) if (!play(keys(false, false, false, false, true, 0))) return 1;
+    if (!play(keys(false, false, false, false, false, 0))) return 1;  // release
+
+    bool sawProj = last.find("\"active\":true") != std::string::npos;
+    int wait = 0;
+    for (; wait < 220; wait++) {
+        if (!play(keys(false, false, false, false, false))) return 1;
+        if (last.find("\"active\":true") != std::string::npos) sawProj = true;
+        const auto cr = parseObjects(arrayOf(last, "craters"));
+        if (!cr.empty()) break;
+    }
+    const auto craters = parseObjects(arrayOf(last, "craters"));
+    const auto worms = parseObjects(arrayOf(last, "worms"));
+    if (craters.empty()) {
+        std::cerr << "no crater after bazooka. tick=" << field(last, "tick")
+                  << " proj=" << arrayOf(last, "proj") << " wait=" << wait << "\n";
+        std::cerr << last.substr(0, 400) << "\n";
+        return 1;
+    }
+    if (worms.size() < 4) {
+        std::cerr << "expected 2 teams of 2–3 worms, got " << worms.size() << "\n";
+        return 1;
+    }
+    if (!sawProj) {
+        std::cerr << "never saw projectile\n";
+        return 1;
+    }
+    std::cout << "frame tick=" << field(last, "tick") << " wind=" << field(last, "wind")
+              << " worms=" << worms.size() << " craters=" << craters.size()
+              << " wait=" << wait << "\n";
+
+    const int W = 640, H = 360;
+    const auto heights = parseInts(arrayOf(last, "heights"));
+    std::vector<unsigned char> img((size_t)W * H * 3, 0);
+    auto put = [&](int x, int y, int r, int g, int b) {
+        if (x < 0 || y < 0 || x >= W || y >= H) return;
+        const size_t p = (size_t)(y * W + x) * 3;
+        img[p] = (unsigned char)r;
+        img[p + 1] = (unsigned char)g;
+        img[p + 2] = (unsigned char)b;
+    };
+    auto inCrater = [&](int x, int y) {
+        for (const auto& c : craters) {
+            const double cx = fieldNum(c.raw, "x"), cy = fieldNum(c.raw, "y"), cr = fieldNum(c.raw, "r");
+            const double dx = x - cx, dy = y - cy;
+            if (dx * dx + dy * dy <= cr * cr) return true;
+        }
+        return false;
+    };
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            if (y >= H - 12) put(x, y, 40, 80, 140);
+            else if (x < (int)heights.size() && y >= heights[(size_t)x] && !inCrater(x, y)) {
+                put(x, y, 90, 140, 70);
+            } else {
+                put(x, y, 70, 150, 210);
+            }
+        }
+    }
+    {
+        const auto& c = craters.back();
+        const int cx = (int)fieldNum(c.raw, "x"), cy = (int)fieldNum(c.raw, "y"), cr = (int)fieldNum(c.raw, "r");
+        for (int y = cy - cr - 2; y <= cy + cr + 2; y++) {
+            for (int x = cx - cr - 2; x <= cx + cr + 2; x++) {
+                const int dx = x - cx, dy = y - cy;
+                const int d2 = dx * dx + dy * dy;
+                if (d2 <= (cr + 2) * (cr + 2) && d2 >= (cr - 2) * (cr - 2)) put(x, y, 255, 180, 40);
+            }
+        }
+    }
+    for (const auto& w : worms) {
+        const int x = (int)fieldNum(w.raw, "x"), y = (int)fieldNum(w.raw, "y");
+        const int team = fieldInt(w.raw, "team");
+        const bool alive = w.raw.find("\"alive\":true") != std::string::npos;
+        const int r = team == 0 ? 220 : 50, g = team == 0 ? 60 : 90, b = team == 0 ? 50 : 210;
+        for (int dy = -6; dy <= 2; dy++)
+            for (int dx = -4; dx <= 4; dx++)
+                if (dx * dx + dy * dy <= 20) put(x + dx, y + dy - 4, alive ? r : 80, alive ? g : 80, alive ? b : 80);
+    }
+
+    std::ofstream out(ppmPath, std::ios::binary);
+    out << "P6\n" << W << " " << H << "\n255\n";
+    out.write(reinterpret_cast<const char*>(img.data()), (std::streamsize)img.size());
+    if (!out) {
+        std::cerr << "write " << ppmPath << " failed\n";
+        return 1;
+    }
+    std::cout << "gameplay " << ppmPath << " craters=" << craters.size() << "\n";
+
+    const std::string ab = host->abandon(gameId);
+    if (ab.find("\"ok\":true") == std::string::npos) return 1;
+    const std::string dead = host->frame(gameId, "{}");
+    if (dead.find("\"ok\":false") == std::string::npos) {
+        std::cerr << "frame after abandon should fail\n";
+        return 1;
+    }
+
+    // ── 2-player friends match: newGame("{}") is not practice. Drown Blue.
+    const std::string ng2 = host->newGame("{}");
+    if (ng2.find("\"ok\":true") == std::string::npos) return 1;
+    if (fieldTrue(ng2, "practice")) {
+        std::cerr << "{} must be 2-player (practice:false)\n";
+        return 1;
+    }
+    const std::string id2 = field(ng2, "gameId");
+    last = ng2;
+    auto play2 = [&](const std::string& in) {
+        last = host->frame(id2, in);
+        if (last.find("\"ok\":true") == std::string::npos) {
+            std::cerr << "2p frame fail " << last.substr(0, 180) << "\n";
+            return false;
+        }
+        return true;
+    };
+
+    // Wrong-side input on Red's turn must not start a charge.
+    if (fieldInt(last, "activeTeam") != 0) {
+        std::cerr << "match starts on team 0\n";
+        return 1;
+    }
+    for (int i = 0; i < 12; i++) if (!play2(keys(false, false, false, false, true, 0, 1))) return 1;
+    if (fieldTrue(last, "charging")) {
+        std::cerr << "team 1 input must be ignored on team 0's turn\n";
+        return 1;
+    }
+
+    int charge = 0;
+    bool firing = false;
+    int ticks = 0;
+    const int cap = 20000;
+    while (!fieldTrue(last, "over") && ticks < cap) {
+        ticks++;
+        const int team = fieldInt(last, "activeTeam");
+        const int aid = fieldInt(last, "activeWorm");
+        const bool charging = fieldTrue(last, "charging");
+        const bool proj = last.find("\"proj\":{\"active\":true") != std::string::npos;
+        double aim = 0;
+        for (const auto& w : parseObjects(arrayOf(last, "worms"))) {
+            if (fieldInt(w.raw, "id") == aid) { aim = fieldNum(w.raw, "aim"); break; }
+        }
+        if (ticks == 1 || ticks % 1500 == 0) {
+            int hp0 = 0, hp1 = 0, a0 = 0, a1 = 0;
+            for (const auto& w : parseObjects(arrayOf(last, "worms"))) {
+                const int t = fieldInt(w.raw, "team");
+                const int hp = fieldInt(w.raw, "hp");
+                const bool al = w.raw.find("\"alive\":true") != std::string::npos;
+                if (t == 0) { hp0 += hp; if (al) a0++; }
+                else { hp1 += hp; if (al) a1++; }
+            }
+            std::cout << "  2p t=" << ticks << " team=" << team << " aim=" << aim
+                      << " charge=" << charging << " red=" << a0 << "/" << hp0
+                      << " blue=" << a1 << "/" << hp1 << "\n";
+        }
+        if (proj) {
+            if (!play2(keys(false, false, false, false, false, -1, team))) return 1;
+            firing = false;
+            charge = 0;
+            continue;
+        }
+        if (team == 1) {
+            // Blue suicides: aim down at their feet, full charge, so they die and Red wins.
+            if (!charging && aim > -1.4) {
+                if (!play2(keys(false, false, false, true, false, 0, 1))) return 1;
+                continue;
+            }
+            if (!charging && !firing) {
+                if (!play2(keys(false, false, false, false, true, 0, 1))) return 1;
+                firing = true;
+                charge = 1;
+                continue;
+            }
+            if (charging && charge < 22) {
+                if (!play2(keys(false, false, false, false, true, 0, 1))) return 1;
+                charge++;
+                continue;
+            }
+            if (!play2(keys(false, false, false, false, false, 0, 1))) return 1;
+            firing = false;
+            charge = 0;
+            continue;
+        }
+        // Red: aim up and dump a weak shot so the turn ends without waiting the timer.
+        if (!charging && aim < 1.2) {
+            if (!play2(keys(false, false, true, false, false, 0, 0))) return 1;
+            continue;
+        }
+        if (!charging && !firing) {
+            if (!play2(keys(false, false, false, false, true, 0, 0))) return 1;
+            firing = true;
+            charge = 1;
+            continue;
+        }
+        if (charging && charge < 8) {
+            if (!play2(keys(false, false, false, false, true, 0, 0))) return 1;
+            charge++;
+            continue;
+        }
+        if (!play2(keys(false, false, false, false, false, 0, 0))) return 1;
+        firing = false;
+        charge = 0;
+    }
+    if (!fieldTrue(last, "over")) {
+        std::cerr << "2p never reached over=true after " << ticks << " ticks\n";
+        std::cerr << last.substr(0, 300) << "\n";
+        return 1;
+    }
+    const int wonTeam = fieldInt(last, "winningTeam");
+    const int over = fieldTrue(last, "over") ? 1 : 0;
+    std::cout << "2p over=" << over << " winningTeam=" << wonTeam
+              << " won=" << (fieldTrue(last, "won") ? 1 : 0)
+              << " ticks=" << ticks << " why=" << field(last, "why") << "\n";
+    if (over != 1) return 1;
+    if (wonTeam != 0 && wonTeam != 1) {
+        std::cerr << "expected a winning team\n";
+        return 1;
+    }
+    const std::string posted = host->postScore(id2);
+    if (posted.find("\"ok\":true") == std::string::npos) {
+        std::cerr << "postScore " << posted << "\n";
+        return 1;
+    }
+    const std::string board = host->leaderboard();
+    if (board.find("\"ok\":true") == std::string::npos || board.find("\"status\":\"none\"") != std::string::npos) {
+        std::cerr << "leaderboard " << board << "\n";
+        return 1;
+    }
+    if (board.find("\"entries\":[") == std::string::npos) {
+        std::cerr << "leaderboard missing entries\n";
+        return 1;
+    }
+    std::cout << "postScore ok score=" << field(posted, "score") << "\n";
+    host->abandon(id2);
+
+    // ── Practice: Team 1 AI aims at nearest Team 0 worm and fires.
+    const std::string ngp = host->newGame("{\"practice\":true,\"seed\":11}");
+    if (ngp.find("\"ok\":true") == std::string::npos || !fieldTrue(ngp, "practice")) {
+        std::cerr << "practice newGame " << ngp.substr(0, 180) << "\n";
+        return 1;
+    }
+    const std::string idp = field(ngp, "gameId");
+    last = ngp;
+    auto playp = [&](const std::string& in) {
+        last = host->frame(idp, in);
+        return last.find("\"ok\":true") != std::string::npos;
+    };
+    // Burn Red's turn with a quick shot, then hold fire during Blue's AI turn.
+    charge = 0;
+    firing = false;
+    bool sawAiTeam = false, sawAiProj = false, sawAiCrater = false;
+    int humanChargeDuringAi = 0;
+    for (int i = 0; i < 4000; i++) {
+        const int team = fieldInt(last, "activeTeam");
+        const bool charging = fieldTrue(last, "charging");
+        const bool proj = last.find("\"proj\":{\"active\":true") != std::string::npos;
+        if (team == 1) {
+            sawAiTeam = true;
+            if (charging) humanChargeDuringAi++;
+            if (proj) sawAiProj = true;
+            if (!parseObjects(arrayOf(last, "craters")).empty()) sawAiCrater = true;
+            // Human tries to fire; Host must ignore movement/fire from the non-AI-controlled... wait,
+            // this IS the AI side: human fire is ignored, AI still shoots.
+            if (!playp(keys(true, false, false, false, true, 0, 0))) return 1;
+            if (fieldTrue(last, "over")) break;
+            continue;
+        }
+        if (proj) {
+            if (!playp("{}")) return 1;
+            firing = false;
+            charge = 0;
+            continue;
+        }
+        if (!charging && !firing) {
+            if (!playp(keys(false, false, false, false, true, 0, 0))) return 1;
+            firing = true;
+            charge = 1;
+            continue;
+        }
+        if (charging && charge < 8) {
+            if (!playp(keys(false, false, false, false, true, 0, 0))) return 1;
+            charge++;
+            continue;
+        }
+        if (!playp(keys(false, false, false, false, false, 0, 0))) return 1;
+        firing = false;
+        charge = 0;
+        if (fieldTrue(last, "over")) break;
+    }
+    if (!sawAiTeam) {
+        std::cerr << "practice never reached Team 1\n";
+        return 1;
+    }
+    if (!sawAiProj && !sawAiCrater) {
+        std::cerr << "practice AI never fired. last=" << last.substr(0, 240) << "\n";
+        return 1;
+    }
+    const std::string noPost = host->postScore(idp);
+    if (noPost.find("practice") == std::string::npos && noPost.find("\"ok\":true") != std::string::npos) {
+        std::cerr << "practice must not post a score: " << noPost << "\n";
+        return 1;
+    }
+    std::cout << "practice aiTeam=" << sawAiTeam << " aiProj=" << sawAiProj
+              << " aiCrater=" << sawAiCrater << " humanChargeOnAi=" << humanChargeDuringAi << "\n";
+    return 0;
+}

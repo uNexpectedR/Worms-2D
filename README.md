@@ -1,1 +1,59 @@
-# Worms-2D
+# Worms
+
+Logos Basecamp game module: 2D turn-based Worms (heightmap terrain, bazooka/grenade, craters) behind the gamekit GameShell contract (`newGame` / `frame` / `abandon`).
+
+This tree is the Basecamp package (`core/` + `ui/`). Gameplay lives in `core/src/`; do not invent extra rules here.
+
+## Module names
+
+| Piece | `metadata.json` `name` | Directory | Flake |
+| --- | --- | --- | --- |
+| UI | `worms` | `ui/` | `mkLogosQmlModule` |
+| Core | `worms_core` | `core/` | `mkLogosModule` |
+
+The UI flake input is `worms_core.url = "path:../core"` (must match the UI dependency name). Builder pin: `github:logos-co/logos-module-builder/0.3.1`.
+
+## Portable LGX (`nix build '.#lgx-portable'`)
+
+Nix only sees files Git tracks (`git add` new files before building). Quote the flake attr so the shell does not treat `#` as a comment. Released `logosctl` and Basecamp install portable variants only.
+
+```bash
+git add -A
+
+cd core
+nix build '.#lgx-portable'
+# result/logos-worms_core-module-lib.lgx
+
+cd ../ui
+nix build '.#lgx-portable'
+# result/logos-worms-module-lib.lgx
+```
+
+## CMake smoke (`g++-13`, no Nix / no Qt)
+
+Standalone Host + `worms_host_smoke` (bazooka crater, 2-player until `over=1`, practice AI fire). Glue also compiles against a stub `LogosModuleContext`.
+
+```bash
+cmake -S core -B /tmp/worms-core-build -DCMAKE_CXX_COMPILER=/usr/bin/g++-13
+cmake --build /tmp/worms-core-build
+/tmp/worms-core-build/worms_host_smoke /tmp/worms-gameplay.ppm
+```
+
+## Hot-seat vs practice
+
+Gamekit has no create/join lobby. Two humans share one keyboard. GameShell `start(practice)` calls:
+
+| Mode | `newGame` payload | Who plays |
+| --- | --- | --- |
+| Play (hot-seat) | `"{}"` | Team 0 Red and Team 1 Blue, same keyboard |
+| Practice | `'{"practice":true}'` | Team 1 is a simple AI (aims at nearest Team 0 worm and fires). Human move/fire is ignored on the AI turn. Practice cannot be posted or claimed. |
+
+Turns last 20–30 s at 30 Hz. After a shot settles or the timer hits 0, the other team plays. Match over: `over:true` plus `winningTeam` (0 or 1) when one team is all 0 HP or drowned; `won` is true for a decisive match. Rematch is GameShell `start(false)` → `newGame("{}")`.
+
+Controls (from the view): ←→/AD walk · ↑↓ aim · Space charge/fire · Q bazooka · E grenade · P pause · Esc give up.
+
+## GameShell is gamekit-compatible
+
+`ui/qml/GameShell.qml` is vendored from gamekit (`sdk/vendor.sh`). Do not edit the copy. It is the same async shell every gamekit game uses: start screen (Play / Practice), ~30 Hz `frame` loop via `logos.callModuleAsync` (never a blocking call in the view), pause / give up, side panel, leaderboard / post score, claim after a checked win. The Worms view (`ui/qml/Main.qml`) only draws the picture and supplies `inputFn` / keys.
+
+Core `worms::Host` uses the same method names and JSON as `gk::Host`.

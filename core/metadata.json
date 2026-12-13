@@ -1,0 +1,34 @@
+{
+  "name": "worms_core",
+  "display_name": "Worms Core",
+  "icon": "icon.png",
+  "version": "0.1.0",
+  "type": "core",
+  "interface": "universal",
+  "category": "games",
+  "description": "Worms on gamekit: 2D turn-based match (heightmap, bazooka/grenade, craters) behind GameShell newGame/frame/abandon.",
+  "main": "worms_core_plugin",
+  "dependencies": [],
+  "nix": {
+    "packages": {
+      "build": [],
+      "runtime": []
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [
+        "src/worms.h",
+        "src/worms.cpp",
+        "src/worms_host.h",
+        "src/worms_host.cpp",
+        "src/worms_core_impl.h",
+        "src/worms_core_impl.cpp"
+      ],
+      "extra_include_dirs": [
+        "src"
+      ],
+      "extra_link_libraries": []
+    }
+  }
+}
