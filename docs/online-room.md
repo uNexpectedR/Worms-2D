@@ -1,6 +1,6 @@
 # Online Match (Room Code)
 
-Two Basecamp clients play the same Worms match over Logos Delivery. 1P vs AI and 2P hot-seat stay local (no Delivery).
+Up to four Basecamp clients play the same Worms match over Logos Delivery (teams 0–3: Red, Blue, Green, Yellow). 1P vs AI and 2P hot-seat stay local two-team matches (no Delivery). 4P hot-seat is local FFA.
 
 ## What gamekit actually ships
 
@@ -21,9 +21,10 @@ Skyway-style cores that **require** Delivery (leaderboard / live node) declare:
 
 | Mode | `newGame` | Who plays |
 | --- | --- | --- |
-| 1P vs AI | `{"practice":true}` via `GameShell.start(true)` | Team 1 is local AI |
-| 2P Hot-Seat | `{}` via `GameShell.start(false)` | Both teams, one keyboard |
-| Online Match | `{"room":"code","team":0\|1,"seed":N?}` from `Main.qml` `startOnline` | Local team inputs published; remote bits applied in `Host::frame` |
+| 1P vs AI | `{"practice":true}` via `GameShell.start(true)` | Team 1 is local AI (two teams) |
+| 2P Hot-Seat | `{}` via `GameShell.start(false)` | Teams 0–1, one keyboard |
+| 4P Hot-Seat | `{"teams":4}` from the overlay | Teams 0–3 FFA, one keyboard |
+| Online Match | `{"room":"code","team":0–3,"teams":4,"seed":N?}` from `Main.qml` `startOnline` | Local team inputs published; remote bits applied in `Host::frame` |
 
 `GameShell.qml` is vendored and must stay untouched. Online bypasses `start(practice)` by calling `newGame` itself and setting `screen` / `info` the same way `start` does.
 

@@ -383,6 +383,102 @@ int main(int argc, char** argv) {
     std::cout << "postScore ok score=" << field(posted, "score") << "\n";
     host->abandon(id2);
 
+    // ── 4-player FFA: newGame teams:4. Cycle 0–3, then shotgun-suicide everyone but Red.
+    const std::string ng4 = host->newGame("{\"teams\":4,\"seed\":21}");
+    if (ng4.find("\"ok\":true") == std::string::npos || fieldTrue(ng4, "practice")) {
+        std::cerr << "4p newGame " << ng4.substr(0, 180) << "\n";
+        return 1;
+    }
+    if (fieldInt(ng4, "nTeams") != 4) {
+        std::cerr << "4p nTeams " << fieldInt(ng4, "nTeams") << "\n";
+        return 1;
+    }
+    {
+        bool seenT[4] = {};
+        int nW = 0;
+        for (const auto& w : parseObjects(arrayOf(ng4, "worms"))) {
+            const int t = fieldInt(w.raw, "team");
+            if (t >= 0 && t < 4) seenT[t] = true;
+            nW++;
+        }
+        if (nW != 4 || !seenT[0] || !seenT[1] || !seenT[2] || !seenT[3]) {
+            std::cerr << "4p expected one worm per team, n=" << nW << "\n";
+            return 1;
+        }
+    }
+    const std::string id4 = field(ng4, "gameId");
+    last = ng4;
+    auto play4 = [&](const std::string& in) {
+        last = host->frame(id4, in);
+        return last.find("\"ok\":true") != std::string::npos;
+    };
+    bool saw[4] = {};
+    charge = 0;
+    firing = false;
+    ticks = 0;
+    while (!fieldTrue(last, "over") && ticks < cap) {
+        ticks++;
+        const int team = fieldInt(last, "activeTeam");
+        if (team >= 0 && team < 4) saw[team] = true;
+        const bool charging = fieldTrue(last, "charging");
+        const bool proj = last.find("\"proj\":{\"active\":true") != std::string::npos;
+        double aim = 0;
+        const int aid = fieldInt(last, "activeWorm");
+        for (const auto& w : parseObjects(arrayOf(last, "worms"))) {
+            if (fieldInt(w.raw, "id") == aid) { aim = fieldNum(w.raw, "aim"); break; }
+        }
+        if (proj) {
+            if (!play4(keys(false, false, false, false, false, -1, team))) return 1;
+            firing = false;
+            charge = 0;
+            continue;
+        }
+        if (team != 0) {
+            if (fieldInt(last, "weapon") != 2) {
+                if (!play4(keys(false, false, false, false, false, 2, team))) return 1;
+                continue;
+            }
+            if (aim > -1.4) {
+                if (!play4(keys(false, false, false, true, false, 2, team))) return 1;
+                continue;
+            }
+            if (!play4(keys(false, false, false, false, true, 2, team))) return 1;
+            if (!play4(keys(false, false, false, false, false, 2, team))) return 1;
+            firing = false;
+            charge = 0;
+            continue;
+        }
+        if (!charging && aim < 1.2) {
+            if (!play4(keys(false, false, true, false, false, 0, 0))) return 1;
+            continue;
+        }
+        if (!charging && !firing) {
+            if (!play4(keys(false, false, false, false, true, 0, 0))) return 1;
+            firing = true;
+            charge = 1;
+            continue;
+        }
+        if (charging && charge < 8) {
+            if (!play4(keys(false, false, false, false, true, 0, 0))) return 1;
+            charge++;
+            continue;
+        }
+        if (!play4(keys(false, false, false, false, false, 0, 0))) return 1;
+        firing = false;
+        charge = 0;
+    }
+    if (!fieldTrue(last, "over") || fieldInt(last, "winningTeam") != 0) {
+        std::cerr << "4p expected Red win over=true, last why=" << field(last, "why")
+                  << " winningTeam=" << fieldInt(last, "winningTeam") << " ticks=" << ticks << "\n";
+        return 1;
+    }
+    if (!saw[0] || !saw[1] || !saw[2] || !saw[3]) {
+        std::cerr << "4p never cycled all teams saw=" << saw[0] << saw[1] << saw[2] << saw[3] << "\n";
+        return 1;
+    }
+    std::cout << "4p over=1 winningTeam=0 ticks=" << ticks << " why=" << field(last, "why") << "\n";
+    host->abandon(id4);
+
     // ── Practice: Team 1 AI aims at nearest Team 0 worm and fires.
     const std::string ngp = host->newGame("{\"practice\":true,\"seed\":11}");
     if (ngp.find("\"ok\":true") == std::string::npos || !fieldTrue(ngp, "practice")) {
@@ -494,6 +590,10 @@ int main(int argc, char** argv) {
         std::cerr << "room fields " << ngR.substr(0, 240) << "\n";
         return 1;
     }
+    if (fieldInt(ngR, "nTeams") != 4) {
+        std::cerr << "room default nTeams " << fieldInt(ngR, "nTeams") << "\n";
+        return 1;
+    }
     const uint32_t roomSeed = (uint32_t)fieldInt(ngR, "seed");
     if (!roomSeed) {
         std::cerr << "room seed missing\n";
@@ -543,6 +643,34 @@ int main(int argc, char** argv) {
         return 0;
     };
     if (online1() != 0) return 1;
+
+    auto online2 = [&]() {
+        auto* f2 = new FakeRoom();
+        auto n2 = std::unique_ptr<worms::RoomNet>(f2);
+        auto h2 = worms::makeHost(std::move(n2));
+        const std::string ng2r = h2->newGame("{\"room\":\"alpha-1\",\"team\":2,\"teams\":4}");
+        if (ng2r.find("\"ok\":true") == std::string::npos || fieldInt(ng2r, "localTeam") != 2) {
+            std::cerr << "team2 newGame " << ng2r.substr(0, 180) << "\n";
+            return 1;
+        }
+        const std::string id2r = field(ng2r, "gameId");
+        last = ng2r;
+        const int t0 = fieldInt(last, "tick");
+        last = h2->frame(id2r, keys(false, false, false, false, false, -1, 2));
+        if (fieldInt(last, "tick") != t0) {
+            std::cerr << "team2 must wait without bits\n";
+            return 1;
+        }
+        f2->inject(t0, 0, 0, roomSeed);
+        last = h2->frame(id2r, keys(false, false, false, false, false, -1, 2));
+        if (fieldInt(last, "tick") != t0 + 1) {
+            std::cerr << "team2 remote bits should step\n";
+            return 1;
+        }
+        std::cout << "room team 2 lockstep ok\n";
+        return 0;
+    };
+    if (online2() != 0) return 1;
 
     const std::string ngM = host->newGame("{\"practice\":true,\"seed\":7,\"map\":1}");
     if (ngM.find("\"ok\":true") == std::string::npos || fieldInt(ngM, "map") != 1) {
