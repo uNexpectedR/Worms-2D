@@ -495,6 +495,141 @@ GameShell {
             ctx.restore()
         }
     }
+    function drawCrosshair(ctx, x, y, col) {
+        ctx.save()
+        ctx.strokeStyle = col
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.moveTo(x - 6, y); ctx.lineTo(x - 2, y)
+        ctx.moveTo(x + 2, y); ctx.lineTo(x + 6, y)
+        ctx.moveTo(x, y - 6); ctx.lineTo(x, y - 2)
+        ctx.moveTo(x, y + 2); ctx.lineTo(x, y + 6)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(x, y, 3.4, 0, 6.2832)
+        ctx.stroke()
+        ctx.restore()
+    }
+    function drawDotPath(ctx, pts, col, step) {
+        ctx.fillStyle = col
+        const n = step || 2
+        for (let i = 0; i < pts.length; i += n) {
+            const fade = 0.35 + 0.65 * (1 - i / Math.max(1, pts.length))
+            ctx.globalAlpha = fade
+            oval(ctx, pts[i].x, pts[i].y, 1.35, 1.35)
+        }
+        ctx.globalAlpha = 1
+    }
+    function ballistic(ox, oy, vx, vy, wind, gravity, steps, hs, waterY) {
+        const pts = []
+        let x = ox, y = oy
+        for (let i = 0; i < steps; i++) {
+            vy += gravity
+            vx += wind
+            x += vx
+            y += vy
+            pts.push({ x: x, y: y })
+            if (y >= waterY) break
+            if (hs && hs.length) {
+                const ix = Math.max(0, Math.min(hs.length - 1, Math.floor(x)))
+                if (y >= hs[ix]) break
+            }
+        }
+        return pts
+    }
+    function drawAim(ctx, f, w) {
+        if (!w || !w.alive || f.over) return
+        if (f.proj && f.proj.active) return
+        const facing = w.facing >= 0 ? 1 : -1
+        const ca = Math.cos(w.aim || 0)
+        const sa = Math.sin(w.aim || 0)
+        const dx = facing * ca
+        const dy = -sa
+        const ox = w.x + dx * 10
+        const oy = w.y - 8 + dy * 10
+        const wep = f.weapon || 0
+        const team = w.team === 0 ? "#ffe566" : "#9ad8ff"
+        const hs = f.heights || []
+        const waterY = (f.height || 360) - 12
+        const power = f.charging ? Math.max(0.1, Math.min(1, f.chargePower || 0.1)) : 0.55
+        const speed = 5.5 + 11 * power
+        const gravity = 0.22
+
+        if (wep === 1 || wep === 5) {
+            const pts = ballistic(ox, oy, dx * speed, dy * speed, 0, gravity, 90, hs, waterY)
+            drawDotPath(ctx, pts, wep === 5 ? "#fff4a8" : team, 2)
+            if (pts.length) drawCrosshair(ctx, pts[pts.length - 1].x, pts[pts.length - 1].y, wep === 5 ? "#fff4a8" : team)
+            return
+        }
+        if (wep === 0) {
+            const wind = f.wind || 0
+            const pts = ballistic(ox, oy, dx * speed, dy * speed, wind, gravity, 70, hs, waterY)
+            drawDotPath(ctx, pts, team, 2)
+            if (pts.length) drawCrosshair(ctx, pts[pts.length - 1].x, pts[pts.length - 1].y, team)
+            return
+        }
+        if (wep === 2) {
+            for (let s = -1; s <= 1; s += 2) {
+                const spread = s * 0.14
+                const c = Math.cos((w.aim || 0) + spread)
+                const si = Math.sin((w.aim || 0) + spread)
+                const pdx = facing * c, pdy = -si
+                const pts = []
+                let x = ox, y = oy
+                for (let i = 0; i < 48; i++) {
+                    x += pdx * 2.4
+                    y += pdy * 2.4
+                    pts.push({ x: x, y: y })
+                    if (hs.length) {
+                        const ix = Math.max(0, Math.min(hs.length - 1, Math.floor(x)))
+                        if (y >= hs[ix] || y >= waterY) break
+                    }
+                }
+                drawDotPath(ctx, pts, team, 3)
+                if (pts.length) drawCrosshair(ctx, pts[pts.length - 1].x, pts[pts.length - 1].y, team)
+            }
+            return
+        }
+        if (wep === 3) {
+            const px = w.x + facing * 18
+            const py = w.y - 8
+            ctx.strokeStyle = team
+            ctx.lineWidth = 2
+            ctx.beginPath()
+            ctx.moveTo(ox, oy)
+            ctx.lineTo(px, py)
+            ctx.stroke()
+            drawCrosshair(ctx, px, py, team)
+            ctx.fillStyle = team
+            ctx.globalAlpha = 0.35
+            oval(ctx, px, py, 8, 8)
+            ctx.globalAlpha = 1
+            return
+        }
+        if (wep === 4) {
+            let tx = w.x + facing * 70 * ca
+            tx = Math.max(24, Math.min((f.width || 640) - 24, tx))
+            ctx.strokeStyle = team
+            ctx.setLineDash([4, 4])
+            ctx.lineWidth = 1.4
+            ctx.beginPath()
+            ctx.moveTo(tx, 8)
+            ctx.lineTo(tx, waterY)
+            ctx.stroke()
+            ctx.setLineDash([])
+            drawCrosshair(ctx, tx, (hs.length ? hs[Math.max(0, Math.min(hs.length - 1, Math.floor(tx)))] : 180) - 6, team)
+            return
+        }
+        ctx.strokeStyle = team
+        ctx.setLineDash([3, 3])
+        ctx.lineWidth = 1.4
+        ctx.beginPath()
+        ctx.moveTo(ox, oy)
+        ctx.lineTo(ox + dx * 48, oy + dy * 48)
+        ctx.stroke()
+        ctx.setLineDash([])
+        drawCrosshair(ctx, ox + dx * 48, oy + dy * 48, team)
+    }
     function drawRocket(ctx, p, dir, tick) {
         const ang = Math.atan2(dir.dy, dir.dx)
         ctx.save()
@@ -644,6 +779,9 @@ GameShell {
             }
             for (let i = 0; i < worms.length; i++) {
                 if (worms[i].alive) root.drawWorm(ctx, worms[i], f, tick)
+            }
+            for (let i = 0; i < worms.length; i++) {
+                if (worms[i].alive && worms[i].id === f.activeWorm) root.drawAim(ctx, f, worms[i])
             }
             if (f.proj && f.proj.active) {
                 if (f.proj.weapon === 1 || f.proj.weapon === 5) root.drawSpinGrenade(ctx, f.proj, tick)
