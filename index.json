@@ -1,8 +1,91 @@
 {
   "schemaVersion": 2,
   "repositoryName": "worms-2d",
-  "generatedAt": "2026-12-13T21:18:58Z",
+  "generatedAt": "2026-12-13T21:34:24Z",
   "packages": [
+    {
+      "name": "worms",
+      "versions": [
+        {
+          "releasedAt": "2026-12-13T21:33:36Z",
+          "publisherRef": "worms-v0.1.2",
+          "url": "https://github.com/uNexpectedR/Worms-2D/releases/download/worms-v0.1.2/worms-0.1.2.lgx",
+          "size": 26353,
+          "sha256": "333d9f9b6b53da89d28c8cb00c85f1e7bc74e518c51f5a79915e75b281964d54",
+          "rootHash": "c37e572925ef1f9d4c4372feb8235da2ad9821b94659d6a0c072fa85cdd0cd27",
+          "manifest": {
+            "author": "",
+            "category": "games",
+            "dependencies": [
+              "worms_core"
+            ],
+            "description": "Worms on Logos Basecamp: GameShell view over worms_core. Canvas draws terrain, craters, worms, aim, charge, projectile, wind, and team HP.",
+            "display_name": "Worms",
+            "hashes": {
+              "assets": "60c9a0652fec083a92dd03cd009d4a63a37237cd28e80c7408d5e75667576bd2",
+              "root": "c37e572925ef1f9d4c4372feb8235da2ad9821b94659d6a0c072fa85cdd0cd27",
+              "variants": "f20d870313a8f13cafabc40d39ae7b0bad9952d0080221b0353c622230f8bff8",
+              "variants/darwin-arm64": "0c3d0e24fb0345753812bc1eb5f387834b2822489853fb05b0d9899b16563b0e",
+              "variants/linux-amd64": "0c3d0e24fb0345753812bc1eb5f387834b2822489853fb05b0d9899b16563b0e"
+            },
+            "icon": "assets/icon.png",
+            "main": {},
+            "manifestVersion": "0.6.0",
+            "name": "worms",
+            "type": "ui_qml",
+            "version": "0.1.2",
+            "view": "qml/Main.qml"
+          },
+          "icon": {
+            "path": "bccac5ec1fed83018490deaa464e1cabbb9725ab8eb7a63f9951dbb39794858a.png",
+            "sha256": "bccac5ec1fed83018490deaa464e1cabbb9725ab8eb7a63f9951dbb39794858a",
+            "size": 569
+          },
+          "urls": [
+            "https://github.com/uNexpectedR/Worms-2D/releases/download/worms-v0.1.2/worms-0.1.2.lgx"
+          ]
+        },
+        {
+          "releasedAt": "2026-12-13T21:08:45Z",
+          "publisherRef": "worms-v0.1.1",
+          "url": "https://github.com/uNexpectedR/Worms-2D/releases/download/worms-v0.1.1/worms-0.1.1.lgx",
+          "size": 18610,
+          "sha256": "ec50af71945cc8c50a2cbf15725f2ad043af12b88d366122de87cc86785f508b",
+          "rootHash": "05b599be62efe3314909f2351dbc60a6ea7b1f1fa76fa596a566dbaa04c4330d",
+          "manifest": {
+            "author": "",
+            "category": "games",
+            "dependencies": [
+              "worms_core"
+            ],
+            "description": "Worms on Logos Basecamp: GameShell view over worms_core. Canvas draws terrain, craters, worms, aim, charge, projectile, wind, and team HP.",
+            "display_name": "Worms",
+            "hashes": {
+              "assets": "60c9a0652fec083a92dd03cd009d4a63a37237cd28e80c7408d5e75667576bd2",
+              "root": "05b599be62efe3314909f2351dbc60a6ea7b1f1fa76fa596a566dbaa04c4330d",
+              "variants": "f9b449b65ba98c484ee6093b393ec8c241bf6b2754a46603ba1106e1a79ce756",
+              "variants/darwin-arm64": "198884ce53dcaf0346b978829d9523d5189c8ce89dbd2f370b28ca92d283d9d8",
+              "variants/linux-amd64": "198884ce53dcaf0346b978829d9523d5189c8ce89dbd2f370b28ca92d283d9d8"
+            },
+            "icon": "assets/icon.png",
+            "main": {},
+            "manifestVersion": "0.6.0",
+            "name": "worms",
+            "type": "ui_qml",
+            "version": "0.1.1",
+            "view": "qml/Main.qml"
+          },
+          "icon": {
+            "path": "bccac5ec1fed83018490deaa464e1cabbb9725ab8eb7a63f9951dbb39794858a.png",
+            "sha256": "bccac5ec1fed83018490deaa464e1cabbb9725ab8eb7a63f9951dbb39794858a",
+            "size": 569
+          },
+          "urls": [
+            "https://github.com/uNexpectedR/Worms-2D/releases/download/worms-v0.1.1/worms-0.1.1.lgx"
+          ]
+        }
+      ]
+    },
     {
       "name": "worms_core",
       "versions": [
@@ -43,50 +126,6 @@
           },
           "urls": [
             "https://github.com/uNexpectedR/Worms-2D/releases/download/worms_core-v0.1.1/worms_core-0.1.1.lgx"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "worms",
-      "versions": [
-        {
-          "releasedAt": "2026-12-13T21:08:45Z",
-          "publisherRef": "worms-v0.1.1",
-          "url": "https://github.com/uNexpectedR/Worms-2D/releases/download/worms-v0.1.1/worms-0.1.1.lgx",
-          "size": 18610,
-          "sha256": "ec50af71945cc8c50a2cbf15725f2ad043af12b88d366122de87cc86785f508b",
-          "rootHash": "05b599be62efe3314909f2351dbc60a6ea7b1f1fa76fa596a566dbaa04c4330d",
-          "manifest": {
-            "author": "",
-            "category": "games",
-            "dependencies": [
-              "worms_core"
-            ],
-            "description": "Worms on Logos Basecamp: GameShell view over worms_core. Canvas draws terrain, craters, worms, aim, charge, projectile, wind, and team HP.",
-            "display_name": "Worms",
-            "hashes": {
-              "assets": "60c9a0652fec083a92dd03cd009d4a63a37237cd28e80c7408d5e75667576bd2",
-              "root": "05b599be62efe3314909f2351dbc60a6ea7b1f1fa76fa596a566dbaa04c4330d",
-              "variants": "f9b449b65ba98c484ee6093b393ec8c241bf6b2754a46603ba1106e1a79ce756",
-              "variants/darwin-arm64": "198884ce53dcaf0346b978829d9523d5189c8ce89dbd2f370b28ca92d283d9d8",
-              "variants/linux-amd64": "198884ce53dcaf0346b978829d9523d5189c8ce89dbd2f370b28ca92d283d9d8"
-            },
-            "icon": "assets/icon.png",
-            "main": {},
-            "manifestVersion": "0.6.0",
-            "name": "worms",
-            "type": "ui_qml",
-            "version": "0.1.1",
-            "view": "qml/Main.qml"
-          },
-          "icon": {
-            "path": "bccac5ec1fed83018490deaa464e1cabbb9725ab8eb7a63f9951dbb39794858a.png",
-            "sha256": "bccac5ec1fed83018490deaa464e1cabbb9725ab8eb7a63f9951dbb39794858a",
-            "size": 569
-          },
-          "urls": [
-            "https://github.com/uNexpectedR/Worms-2D/releases/download/worms-v0.1.1/worms-0.1.1.lgx"
           ]
         }
       ]
