@@ -35,7 +35,19 @@ Basecamp does not take a git clone URL. Paste this catalog identity card in Pack
 
 https://raw.githubusercontent.com/uNexpectedR/Worms-2D/main/logos-repo.json
 
-`indexUrl` is the rolling GitHub `index` release (schemaVersion 2), same as logos-tower. The catalog lists only `0.1.1`: `worms_core` includes `darwin-arm64` (`worms_core_plugin.dylib`) and `linux-amd64` (`worms_core_plugin.so`) from `lgx merge` of per-platform `nix build '.#lgx-portable'`. `trustedSigners` is empty.
+`indexUrl` is the rolling GitHub `index` release (schemaVersion 2), same as logos-tower. `worms_core` 0.1.1 includes `darwin-arm64` (`worms_core_plugin.dylib`) and `linux-amd64` (`worms_core_plugin.so`) from `lgx merge` of per-platform `nix build '.#lgx-portable'`. `trustedSigners` is empty.
+
+## Modes (1P / 2P / Online)
+
+The start overlay in `ui/qml/Main.qml` (covers GameShell's Play/Practice):
+
+| Button | Call | Who plays |
+| --- | --- | --- |
+| 1P vs AI | `GameShell.start(true)` → `newGame({"practice":true})` | Team 1 is the local AI |
+| 2P Hot-Seat | `GameShell.start(false)` → `newGame({})` | Both teams, one keyboard |
+| Online Match (Room Code) | **not wired** | See [docs/online-room.md](docs/online-room.md) |
+
+gamekit Delivery (`delivery_module` via `gk::DeliveryNode`) is arcade public chat (`/gk-arcade/1/lobby/json`) and score topics, not per-turn match sync. `worms_core` has no `delivery_module` dependency. Do not fake a network path. The Join room control stays disabled until that hook is implemented.
 
 ## CMake smoke (`g++-13`, no Nix / no Qt)
 
