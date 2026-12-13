@@ -213,18 +213,34 @@ bool Game::solid(int x, int y) const {
     if (x < 0 || x >= kW || y < 0) return true;
     if (y >= kH) return true;
     if (y >= kWaterY) return false;
-    if (y < heights_[x]) return false;
     for (const auto& c : craters_) {
         const float dx = (float)x - c.x, dy = (float)y - c.y;
         if (dx * dx + dy * dy <= c.r * c.r) return false;
     }
+    for (const auto& L : ledges_) {
+        if ((float)x >= L.x && (float)x < L.x + L.w && (float)y >= L.y && (float)y < L.y + L.h) return true;
+    }
+    if (y < heights_[x]) return false;
     return true;
 }
 
 int Game::surfaceY(int x) const {
+    return standY(x, 0);
+}
+
+int Game::standY(int x, int nearY) const {
     x = clampi(x, 0, kW - 1);
-    for (int y = 0; y < kWaterY; y++) if (solid(x, y)) return y;
-    return kH;
+    int best = -1, bestD = 100000;
+    for (int y = 1; y < kWaterY; y++) {
+        if (solid(x, y) && !solid(x, y - 1)) {
+            const int d = std::abs(y - nearY);
+            if (d < bestD) {
+                bestD = d;
+                best = y;
+            }
+        }
+    }
+    return best < 0 ? kH : best;
 }
 
 Worm* Game::active() {
@@ -245,6 +261,8 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
     tick_ = 0;
     lastInput_ = kNone;
     craters_.clear();
+    ledges_.clear();
+    nLevels_ = 2;
     worms_.clear();
     proj_ = Proj{};
     activeTeam_ = 0;
@@ -312,6 +330,41 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
     }
     for (int x = 0; x < kW; x++) heights_[x] = tmp[x];
 
+    auto addLedge = [&](int x, int y, int w, int h = 14) {
+        x = clampi(x, 12, kW - 60);
+        w = clampi(w, 48, kW - x - 12);
+        y = clampi(y, 36, kWaterY - 28);
+        h = clampi(h, 10, 22);
+        const int mid = clampi(x + w / 2, 0, kW - 1);
+        if (y + h + 12 >= heights_[mid]) return;
+        ledges_.push_back(Ledge{(float)x, (float)y, (float)w, (float)h});
+    };
+    if (mapId_ == 0) {
+        nLevels_ = 2;
+        addLedge(80, heights_[120] - 78, 108);
+        addLedge(420, heights_[470] - 74, 118);
+    } else if (mapId_ == 1) {
+        nLevels_ = 2;
+        addLedge(90, 118, 96);
+        addLedge(430, 114, 100);
+    } else if (mapId_ == 2) {
+        nLevels_ = 3;
+        addLedge(28, 88, 150);
+        addLedge(28, 150, 190);
+        addLedge(430, 96, 160);
+    } else if (mapId_ == 3) {
+        nLevels_ = 4;
+        addLedge(24, 46, 250, 16);
+        addLedge(340, 46, 270, 16);
+        addLedge(150, 128, 124);
+        addLedge(380, 168, 132);
+    } else {
+        nLevels_ = 3;
+        addLedge(70, 98, 140);
+        addLedge(430, 98, 140);
+        addLedge(210, 152, 210);
+    }
+
     wind_ = kWindMin + (kWindMax - kWindMin) * ((rnd() & 1023) / 1023.f);
     rollTurnTimer(rnd());
 
@@ -329,11 +382,11 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
         const int band1 = (team + 1) * bandW - 24;
         const int span = std::max(20, band1 - band0);
         w.x = (float)(band0 + (span * (slot + 1)) / (perTeam + 1));
-        w.y = (float)surfaceY((int)w.x);
+        w.y = (float)standY((int)w.x, kWaterY - 16);
         w.grounded = true;
         if (w.y >= kWaterY) {
             w.x = (float)clampi(band0 + span / 2, 24, kW - 24);
-            w.y = (float)surfaceY((int)w.x);
+            w.y = (float)standY((int)w.x, kWaterY - 16);
         }
         worms_.push_back(w);
     };
@@ -348,8 +401,8 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
 
 void Game::walk(Worm& w, int dir) {
     const int nx = clampi((int)std::lround(w.x + dir * kWalk), 4, kW - 5);
-    const int sy = surfaceY(nx);
-    if (sy >= kWaterY) {
+    const int sy = standY(nx, (int)std::lround(w.y));
+    if (sy >= kWaterY || sy > (int)w.y + (int)kClimb) {
         w.x = (float)nx;
         w.grounded = false;
         return;
@@ -494,7 +547,7 @@ void Game::physicsWorms() {
             if (!solid((int)w.x, (int)w.y + 1) && !solid((int)w.x, (int)w.y)) {
                 w.grounded = false;
             } else {
-                w.y = (float)surfaceY((int)w.x);
+                w.y = (float)standY((int)w.x, (int)std::lround(w.y));
                 w.vx = 0;
                 w.vy = 0;
             }
@@ -511,7 +564,7 @@ void Game::physicsWorms() {
                 continue;
             }
             if (solid((int)w.x, (int)w.y)) {
-                w.y = (float)surfaceY((int)w.x);
+                w.y = (float)standY((int)w.x, (int)std::lround(w.y));
                 w.vx = 0;
                 w.vy = 0;
                 w.grounded = true;
@@ -708,10 +761,17 @@ std::string Game::pictureJson() const {
       << ",\"map\":" << mapId_
       << ",\"mapName\":\"" << mapName(mapId_) << "\""
       << ",\"nTeams\":" << nTeams_
+      << ",\"nLevels\":" << nLevels_
       << ",\"heights\":[";
     for (int x = 0; x < kW; x++) {
         if (x) o << ",";
         o << heights_[x];
+    }
+    o << "],\"ledges\":[";
+    for (size_t i = 0; i < ledges_.size(); i++) {
+        if (i) o << ",";
+        o << "{\"x\":" << ledges_[i].x << ",\"y\":" << ledges_[i].y
+          << ",\"w\":" << ledges_[i].w << ",\"h\":" << ledges_[i].h << "}";
     }
     o << "],\"craters\":[";
     for (size_t i = 0; i < craters_.size(); i++) {

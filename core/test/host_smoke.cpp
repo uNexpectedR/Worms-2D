@@ -695,5 +695,20 @@ int main(int argc, char** argv) {
     std::cout << "map islands diff=" << diff << " shotgun weapon=" << fieldInt(last, "weapon")
               << " craters=" << parseObjects(arrayOf(last, "craters")).size() << "\n";
 
+    const std::string ngC = host->newGame("{\"practice\":true,\"seed\":7,\"map\":3}");
+    if (fieldInt(ngC, "nLevels") != 4 || parseObjects(arrayOf(ngC, "ledges")).size() < 3) {
+        std::cerr << "cavern should be 4 levels with ledges, nLevels=" << fieldInt(ngC, "nLevels")
+                  << " ledges=" << parseObjects(arrayOf(ngC, "ledges")).size() << "\n";
+        return 1;
+    }
+    const std::string ngCl = host->newGame("{\"practice\":true,\"seed\":7,\"map\":2}");
+    if (fieldInt(ngCl, "nLevels") != 3) {
+        std::cerr << "cliffs nLevels " << fieldInt(ngCl, "nLevels") << "\n";
+        return 1;
+    }
+    std::cout << "map levels cavern=" << fieldInt(ngC, "nLevels")
+              << " cliffs=" << fieldInt(ngCl, "nLevels")
+              << " cavernLedges=" << parseObjects(arrayOf(ngC, "ledges")).size() << "\n";
+
     return 0;
 }

@@ -2,7 +2,7 @@
   "name": "worms",
   "display_name": "Worms",
   "icon": "icon.png",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "ui_qml",
   "category": "games",
   "description": "Worms on Logos Basecamp: GameShell view over worms_core. Six weapons, five maps, 1P vs AI, 2P/4P hot-seat, or an Online Match (teams 0–3) on Logos Delivery.",

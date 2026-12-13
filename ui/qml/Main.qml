@@ -13,7 +13,7 @@ GameShell {
     coreName: "worms_core"
     title: "Worms"
     blurb: "1P vs AI, 2P or 4P hot-seat on one keyboard, or an Online Match on a Logos Delivery room. Hold fire to charge."
-    help: "←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle · 1 Bazooka 2 Grenade 3 Shotgun 4 Punch 5 Airstrike 6 Holy · P pause · Esc give up"
+    help: "←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle · 1 Bazooka 2 Grenade 3 Shotgun 4 Punch 5 Airstrike 6 Holy · +/− zoom · P pause · Esc give up"
     panelWidth: 280
     wonText: function (f) {
         return root.teamName(f && f.winningTeam) + " wins"
@@ -48,8 +48,18 @@ GameShell {
     property bool showOnline: false
     property int onlineTeam: -1
     property int pickMap: -1
+    property real camZoom: 0.7
     property var mapNames: ["Hills", "Islands", "Cliffs", "Cavern", "Mesa"]
+    property var mapLevels: [2, 2, 3, 4, 3]
     property var mapChoices: ["Random", "Hills", "Islands", "Cliffs", "Cavern", "Mesa"]
+    function zoomIn() {
+        root.camZoom = Math.min(1.45, Math.round((root.camZoom + 0.25) * 100) / 100)
+        scr.requestPaint()
+    }
+    function zoomOut() {
+        root.camZoom = Math.max(0.55, Math.round((root.camZoom - 0.25) * 100) / 100)
+        scr.requestPaint()
+    }
     function mapPayload() {
         if (root.pickMap < 0) return "random"
         return root.pickMap
@@ -101,6 +111,8 @@ GameShell {
         else if (k === Qt.Key_5) { if (down) root.kWeapon = 4; else if (root.kWeapon === 4) root.kWeapon = false }
         else if (k === Qt.Key_6) { if (down) root.kWeapon = 5; else if (root.kWeapon === 5) root.kWeapon = false }
         else if (k === Qt.Key_Tab) { root.kWeapon = down; return true }
+        else if (k === Qt.Key_Plus || k === Qt.Key_Equal) { if (down) root.zoomIn(); return true }
+        else if (k === Qt.Key_Minus) { if (down) root.zoomOut(); return true }
         else return false
         return true
     }
@@ -324,6 +336,18 @@ GameShell {
             ctx.lineWidth = 3.4
             ctx.stroke()
         }
+        const ledges = f.ledges || []
+        for (let i = 0; i < ledges.length; i++) {
+            const L = ledges[i]
+            ctx.fillStyle = pal.dirt[0]
+            ctx.fillRect(L.x, L.y, L.w, L.h)
+            ctx.fillStyle = pal.dirt[1]
+            ctx.fillRect(L.x, L.y + L.h * 0.55, L.w, L.h * 0.45)
+            ctx.fillStyle = pal.grassDark
+            ctx.fillRect(L.x, L.y - 3, L.w, 5)
+            ctx.fillStyle = pal.grass
+            ctx.fillRect(L.x, L.y - 2, L.w, 3)
+        }
         ctx.globalCompositeOperation = "destination-out"
         for (let i = 0; i < craters.length; i++) {
             const c = craters[i]
@@ -528,6 +552,11 @@ GameShell {
         }
         ctx.globalAlpha = 1
     }
+    function trimAim(pts) {
+        if (!pts || pts.length < 2) return pts || []
+        const n = Math.max(2, Math.floor(pts.length * 0.6))
+        return pts.slice(0, n)
+    }
     function ballistic(ox, oy, vx, vy, wind, gravity, steps, hs, waterY) {
         const pts = []
         let x = ox, y = oy
@@ -564,14 +593,14 @@ GameShell {
         const gravity = 0.22
 
         if (wep === 1 || wep === 5) {
-            const pts = ballistic(ox, oy, dx * speed, dy * speed, 0, gravity, 90, hs, waterY)
+            const pts = trimAim(ballistic(ox, oy, dx * speed, dy * speed, 0, gravity, 90, hs, waterY))
             drawDotPath(ctx, pts, wep === 5 ? "#fff4a8" : team, 2)
             if (pts.length) drawCrosshair(ctx, pts[pts.length - 1].x, pts[pts.length - 1].y, wep === 5 ? "#fff4a8" : team)
             return
         }
         if (wep === 0) {
             const wind = f.wind || 0
-            const pts = ballistic(ox, oy, dx * speed, dy * speed, wind, gravity, 70, hs, waterY)
+            const pts = trimAim(ballistic(ox, oy, dx * speed, dy * speed, wind, gravity, 70, hs, waterY))
             drawDotPath(ctx, pts, team, 2)
             if (pts.length) drawCrosshair(ctx, pts[pts.length - 1].x, pts[pts.length - 1].y, team)
             return
@@ -593,8 +622,9 @@ GameShell {
                         if (y >= hs[ix] || y >= waterY) break
                     }
                 }
-                drawDotPath(ctx, pts, team, 3)
-                if (pts.length) drawCrosshair(ctx, pts[pts.length - 1].x, pts[pts.length - 1].y, team)
+                const short = trimAim(pts)
+                drawDotPath(ctx, short, team, 3)
+                if (short.length) drawCrosshair(ctx, short[short.length - 1].x, short[short.length - 1].y, team)
             }
             return
         }
@@ -620,12 +650,14 @@ GameShell {
             ctx.strokeStyle = team
             ctx.setLineDash([4, 4])
             ctx.lineWidth = 1.4
+            const gy = (hs.length ? hs[Math.max(0, Math.min(hs.length - 1, Math.floor(tx)))] : 180) - 6
+            const midY = 8 + (gy - 8) * 0.6
             ctx.beginPath()
             ctx.moveTo(tx, 8)
-            ctx.lineTo(tx, waterY)
+            ctx.lineTo(tx, midY)
             ctx.stroke()
             ctx.setLineDash([])
-            drawCrosshair(ctx, tx, (hs.length ? hs[Math.max(0, Math.min(hs.length - 1, Math.floor(tx)))] : 180) - 6, team)
+            drawCrosshair(ctx, tx, midY, team)
             return
         }
         ctx.strokeStyle = team
@@ -633,10 +665,10 @@ GameShell {
         ctx.lineWidth = 1.4
         ctx.beginPath()
         ctx.moveTo(ox, oy)
-        ctx.lineTo(ox + dx * 48, oy + dy * 48)
+        ctx.lineTo(ox + dx * 29, oy + dy * 29)
         ctx.stroke()
         ctx.setLineDash([])
-        drawCrosshair(ctx, ox + dx * 48, oy + dy * 48, team)
+        drawCrosshair(ctx, ox + dx * 29, oy + dy * 29, team)
     }
     function drawRocket(ctx, p, dir, tick) {
         const ang = Math.atan2(dir.dy, dir.dx)
@@ -753,14 +785,34 @@ GameShell {
             }
             const W = (f.width || (f.stage && f.stage.w) || 640)
             const H = (f.height || (f.stage && f.stage.h) || 360)
-            const s = Math.min(width / W, height / H)
-            const ox = (width - W * s) / 2
-            const oy = (height - H * s) / 2
+            const pal = root.themeFor(f)
+            ctx.fillStyle = pal.sky[0]
+            ctx.fillRect(0, 0, width, height)
+            const fit = Math.min(width / W, height / H)
+            const s = fit * root.camZoom
+            let ox = (width - W * s) / 2
+            let oy = (height - H * s) / 2
+            if (root.camZoom > 1.02) {
+                let ax = W / 2, ay = H / 2
+                const ws = f.worms || []
+                for (let i = 0; i < ws.length; i++) {
+                    if (ws[i].id === f.activeWorm) { ax = ws[i].x; ay = ws[i].y; break }
+                }
+                ox = width / 2 - ax * s
+                oy = height / 2 - ay * s
+                const minOx = Math.min(0, width - W * s)
+                const maxOx = Math.max(0, width - W * s)
+                const minOy = Math.min(0, height - H * s)
+                const maxOy = Math.max(0, height - H * s)
+                if (ox < minOx) ox = minOx
+                if (ox > maxOx) ox = maxOx
+                if (oy < minOy) oy = minOy
+                if (oy > maxOy) oy = maxOy
+            }
             ctx.save()
             ctx.translate(ox, oy)
             ctx.scale(s, s)
             const tick = f.tick || 0
-            const pal = root.themeFor(f)
             root.drawSky(ctx, W, H, tick, pal)
             root.drawTerrain(ctx, f, W, H, pal)
             root.drawWater(ctx, W, H, tick, pal)
@@ -842,6 +894,30 @@ GameShell {
         }
     }
 
+    Row {
+        visible: root.screen === "play" || root.screen === "over"
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 8
+        z: 25
+        spacing: 6
+        LogosButton {
+            text: "−"
+            onClicked: root.zoomOut()
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            color: "#f0f6f0"
+            font.pixelSize: 12
+            font.bold: true
+            text: Math.round(root.camZoom * 100) + "%"
+        }
+        LogosButton {
+            text: "+"
+            onClicked: root.zoomIn()
+        }
+    }
+
     // Match-over banner (GameShell also flips to screen "over" once check.state is done).
     Rectangle {
         visible: !!(root.fr && root.fr.over)
@@ -908,22 +984,30 @@ GameShell {
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(parent.width - 48, 440)
-            height: modeCol.implicitHeight + 36
+            width: Math.min(parent.width - 40, 540)
+            height: modeCol.implicitHeight + 40
             color: "#e0161c14"
-            radius: 12
+            radius: 14
             border.color: "#48a832"
             border.width: 2
             Column {
                 id: modeCol
                 anchors.centerIn: parent
-                width: parent.width - 36
-                spacing: 10
+                width: parent.width - 40
+                spacing: 14
+                Image {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    source: root.icon
+                    width: 96
+                    height: 96
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                }
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     color: "#ffe566"
-                    font.pixelSize: 28
+                    font.pixelSize: 30
                     font.bold: true
                     text: "Worms"
                 }
@@ -933,99 +1017,140 @@ GameShell {
                     horizontalAlignment: Text.AlignHCenter
                     color: "#e8efe9"
                     font.pixelSize: 13
-                    text: root.screen === "starting" ? "Starting…" : (root.message ? root.message : "Pick a map and a mode. 1P and 2P stay two teams. 4P and Online are Red/Blue/Green/Yellow.")
+                    text: root.screen === "starting" ? "Starting…" : (root.message ? root.message : "Pick a map, then a mode. 1P and 2P stay two teams. 4P and Online are Red/Blue/Green/Yellow.")
                 }
-                Text {
+                Rectangle {
                     width: parent.width
-                    color: "#c8d4cc"
-                    font.pixelSize: 11
-                    horizontalAlignment: Text.AlignHCenter
-                    text: "Map"
-                }
-                Flow {
-                    width: parent.width
-                    spacing: 6
-                    Repeater {
-                        model: root.mapChoices
-                        LogosButton {
-                            text: modelData
-                            enabled: root.screen === "start"
-                            onClicked: root.pickMap = index - 1
-                        }
-                    }
-                }
-                Text {
-                    width: parent.width
-                    color: "#ffe566"
-                    font.pixelSize: 11
-                    horizontalAlignment: Text.AlignHCenter
-                    text: root.pickMap < 0 ? "Random" : root.mapNames[root.pickMap]
-                }
-                LogosButton {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "1P vs AI"
-                    enabled: root.screen === "start"
-                    onClicked: { root.showOnline = false; root.onlineTeam = -1; root.startWith({ practice: true, map: root.mapPayload() }) }
-                }
-                LogosButton {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "2P Hot-Seat"
-                    enabled: root.screen === "start"
-                    onClicked: { root.showOnline = false; root.onlineTeam = -1; root.startWith({ map: root.mapPayload() }) }
-                }
-                LogosButton {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "4P Hot-Seat"
-                    enabled: root.screen === "start"
-                    onClicked: { root.showOnline = false; root.onlineTeam = -1; root.startWith({ teams: 4, map: root.mapPayload() }) }
-                }
-                LogosButton {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Online Match (Room Code)"
-                    enabled: root.screen === "start"
-                    onClicked: root.showOnline = true
-                }
-                Column {
-                    visible: root.showOnline
-                    width: parent.width
-                    spacing: 8
-                    TextField {
-                        id: roomCode
-                        width: parent.width
-                        placeholderText: "Room code"
-                        color: "#e8efe9"
-                        placeholderTextColor: "#6f7d72"
-                        background: Rectangle { color: "#1a201c"; border.color: "#2a332d"; radius: 4 }
-                    }
-                    Text {
-                        width: parent.width
-                        wrapMode: Text.Wrap
-                        color: "#c8d4cc"
-                        font.pixelSize: 12
-                        text: "Same room code, join as one of four colors (teams 0–3). Topic /gk-worms/1/room/{code}/json. Needs delivery_module on the host. 1P and 2P stay local."
-                    }
-                    Flow {
-                        width: parent.width
+                    height: mapInner.implicitHeight + 24
+                    color: "#33101810"
+                    radius: 10
+                    border.color: "#7ec86a"
+                    border.width: 1
+                    Column {
+                        id: mapInner
+                        anchors.centerIn: parent
+                        width: parent.width - 24
                         spacing: 8
-                        LogosButton {
-                            text: "Join as Red"
-                            enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
-                            onClicked: root.startOnline(0)
+                        Text {
+                            width: parent.width
+                            color: "#c8d4cc"
+                            font.pixelSize: 11
+                            font.bold: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "MAP"
                         }
-                        LogosButton {
-                            text: "Join as Blue"
-                            enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
-                            onClicked: root.startOnline(1)
+                        Grid {
+                            columns: 3
+                            spacing: 8
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            Repeater {
+                                model: root.mapChoices
+                                LogosButton {
+                                    text: index === 0 ? "Random" : (modelData + " · " + root.mapLevels[index - 1])
+                                    enabled: root.screen === "start"
+                                    onClicked: root.pickMap = index - 1
+                                }
+                            }
                         }
-                        LogosButton {
-                            text: "Join as Green"
-                            enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
-                            onClicked: root.startOnline(2)
+                        Text {
+                            width: parent.width
+                            color: "#ffe566"
+                            font.pixelSize: 12
+                            font.bold: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: root.pickMap < 0 ? "Random" : (root.mapNames[root.pickMap] + "  ·  " + root.mapLevels[root.pickMap] + " levels")
                         }
-                        LogosButton {
-                            text: "Join as Yellow"
-                            enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
-                            onClicked: root.startOnline(3)
+                    }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: playInner.implicitHeight + 24
+                    color: "#33101810"
+                    radius: 10
+                    border.color: "#7ec86a"
+                    border.width: 1
+                    Column {
+                        id: playInner
+                        anchors.centerIn: parent
+                        width: parent.width - 24
+                        spacing: 8
+                        Text {
+                            width: parent.width
+                            color: "#c8d4cc"
+                            font.pixelSize: 11
+                            font.bold: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "PLAY"
+                        }
+                        Grid {
+                            columns: 2
+                            spacing: 8
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            LogosButton {
+                                text: "1P vs AI"
+                                enabled: root.screen === "start"
+                                onClicked: { root.showOnline = false; root.onlineTeam = -1; root.startWith({ practice: true, map: root.mapPayload() }) }
+                            }
+                            LogosButton {
+                                text: "2P Hot-Seat"
+                                enabled: root.screen === "start"
+                                onClicked: { root.showOnline = false; root.onlineTeam = -1; root.startWith({ map: root.mapPayload() }) }
+                            }
+                            LogosButton {
+                                text: "4P Hot-Seat"
+                                enabled: root.screen === "start"
+                                onClicked: { root.showOnline = false; root.onlineTeam = -1; root.startWith({ teams: 4, map: root.mapPayload() }) }
+                            }
+                            LogosButton {
+                                text: "Online Match"
+                                enabled: root.screen === "start"
+                                onClicked: root.showOnline = true
+                            }
+                        }
+                        Column {
+                            visible: root.showOnline
+                            width: parent.width
+                            spacing: 8
+                            TextField {
+                                id: roomCode
+                                width: parent.width
+                                placeholderText: "Room code"
+                                color: "#e8efe9"
+                                placeholderTextColor: "#6f7d72"
+                                background: Rectangle { color: "#1a201c"; border.color: "#2a332d"; radius: 4 }
+                            }
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                color: "#c8d4cc"
+                                font.pixelSize: 12
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "Same room code, join as one of four colors. Needs delivery_module. 1P and 2P stay local."
+                            }
+                            Flow {
+                                width: parent.width
+                                spacing: 8
+                                LogosButton {
+                                    text: "Join as Red"
+                                    enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
+                                    onClicked: root.startOnline(0)
+                                }
+                                LogosButton {
+                                    text: "Join as Blue"
+                                    enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
+                                    onClicked: root.startOnline(1)
+                                }
+                                LogosButton {
+                                    text: "Join as Green"
+                                    enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
+                                    onClicked: root.startOnline(2)
+                                }
+                                LogosButton {
+                                    text: "Join as Yellow"
+                                    enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
+                                    onClicked: root.startOnline(3)
+                                }
+                            }
                         }
                     }
                 }
