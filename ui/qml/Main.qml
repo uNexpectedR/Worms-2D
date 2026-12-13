@@ -622,9 +622,9 @@ GameShell {
                         if (y >= hs[ix] || y >= waterY) break
                     }
                 }
-                const short = trimAim(pts)
-                drawDotPath(ctx, short, team, 3)
-                if (short.length) drawCrosshair(ctx, short[short.length - 1].x, short[short.length - 1].y, team)
+                const aimPts = trimAim(pts)
+                drawDotPath(ctx, aimPts, team, 3)
+                if (aimPts.length) drawCrosshair(ctx, aimPts[aimPts.length - 1].x, aimPts[aimPts.length - 1].y, team)
             }
             return
         }
