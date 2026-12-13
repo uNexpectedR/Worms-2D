@@ -35,7 +35,7 @@ Basecamp does not take a git clone URL. Paste this catalog identity card in Pack
 
 https://raw.githubusercontent.com/uNexpectedR/Worms-2D/main/logos-repo.json
 
-`indexUrl` is the rolling GitHub `index` release (schemaVersion 2), same as logos-tower. Latest `worms_core` includes `darwin-arm64` (`worms_core_plugin.dylib`) and `linux-amd64` (`worms_core_plugin.so`) from `lgx merge` of per-platform `nix build '.#lgx-portable'`. `trustedSigners` is empty.
+`indexUrl` is the rolling GitHub `index` release (schemaVersion 2), same as logos-tower. The catalog lists only `0.1.1`: `worms_core` includes `darwin-arm64` (`worms_core_plugin.dylib`) and `linux-amd64` (`worms_core_plugin.so`) from `lgx merge` of per-platform `nix build '.#lgx-portable'`. `trustedSigners` is empty.
 
 ## CMake smoke (`g++-13`, no Nix / no Qt)
 
