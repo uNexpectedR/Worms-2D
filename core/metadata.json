@@ -2,11 +2,11 @@
   "name": "worms_core",
   "display_name": "Worms Core",
   "icon": "icon.png",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "core",
   "interface": "universal",
   "category": "games",
-  "description": "Worms on gamekit: 2D turn-based match (heightmap, bazooka/grenade, craters) behind GameShell newGame/frame/abandon. Online rooms use delivery_module via gk::DeliveryNode.",
+  "description": "Worms on gamekit: 2D turn-based match on a 1920x720 layered battlefield (heightmap, ledges, caves, bazooka/grenade, craters) behind GameShell newGame/frame/abandon. Online rooms use delivery_module via gk::DeliveryNode.",
   "main": "worms_core_plugin",
   "dependencies": [
     {

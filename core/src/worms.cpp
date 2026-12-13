@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <iomanip>
 #include <sstream>
+#include <vector>
 
 namespace worms {
 namespace {
@@ -230,17 +231,14 @@ int Game::surfaceY(int x) const {
 
 int Game::standY(int x, int nearY) const {
     x = clampi(x, 0, kW - 1);
-    int best = -1, bestD = 100000;
-    for (int y = 1; y < kWaterY; y++) {
-        if (solid(x, y) && !solid(x, y - 1)) {
-            const int d = std::abs(y - nearY);
-            if (d < bestD) {
-                bestD = d;
-                best = y;
-            }
-        }
+    nearY = clampi(nearY, 1, kWaterY - 1);
+    for (int d = 0; d < kWaterY; d++) {
+        const int yHi = nearY + d;
+        const int yLo = nearY - d;
+        if (yHi >= 1 && yHi < kWaterY && solid(x, yHi) && !solid(x, yHi - 1)) return yHi;
+        if (d > 0 && yLo >= 1 && yLo < kWaterY && solid(x, yLo) && !solid(x, yLo - 1)) return yLo;
     }
-    return best < 0 ? kH : best;
+    return kH;
 }
 
 Worm* Game::active() {
@@ -296,29 +294,37 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
         const int c = (int)(mix(seed ^ (uint32_t)(x * 3 + 7) * 2246822519u) & 127);
         return (a + b) / 8 + c / 6;
     };
+    auto hump = [&](float t, float c, float sig) {
+        const float d = t - c;
+        return std::exp(-(d * d) / sig);
+    };
     for (int x = 0; x < kW; x++) {
         const float t = (float)x / (float)(kW - 1);
-        int h = 180;
-        if (mapId_ == 0) {
-            h = 150 + bump(x);
-        } else if (mapId_ == 1) {
-            const float l = std::exp(-((t - 0.22f) * (t - 0.22f)) / 0.018f);
-            const float r = std::exp(-((t - 0.78f) * (t - 0.78f)) / 0.018f);
-            h = 300 - (int)(150.f * (l + r)) + bump(x) / 2;
-        } else if (mapId_ == 2) {
-            const float valley = std::exp(-((t - 0.5f) * (t - 0.5f)) / 0.04f);
-            h = 95 + (int)(130.f * (1.f - valley)) + bump(x) / 3;
-        } else if (mapId_ == 3) {
-            const float basin = std::sin(t * kPi);
-            h = 70 + (int)(170.f * basin) + bump(x) / 3;
-        } else {
-            const float edge = t < 0.18f ? (0.18f - t) / 0.18f : (t > 0.82f ? (t - 0.82f) / 0.18f : 0.f);
-            h = 130 + (int)(140.f * edge) + bump(x) / 4;
+        const int nse = bump(x);
+        int h = 360;
+        if (mapId_ == 0) {  // Hills: rolling ridges, 3 walkable bands
+            h = 340 + (int)(90.f * std::sin(t * kPi * 3.2f) + 48.f * std::sin(t * kPi * 7.1f + 0.6f)) + nse;
+        } else if (mapId_ == 1) {  // Islands: four land masses with water gaps
+            const float land = hump(t, 0.11f, 0.0042f) + hump(t, 0.37f, 0.0050f)
+                + hump(t, 0.63f, 0.0046f) + hump(t, 0.88f, 0.0042f);
+            if (land < 0.28f) h = kWaterY;
+            else h = kWaterY - (int)(land * 360.f) - nse / 3;
+        } else if (mapId_ == 2) {  // Cliffs: stepped canyon, high left → low right
+            const float step = t < 0.22f ? 0.f : (t < 0.48f ? 0.28f : (t < 0.72f ? 0.55f : 0.82f));
+            const float notch = hump(t, 0.50f, 0.012f);
+            h = 160 + (int)(280.f * step) - (int)(90.f * notch) + nse / 2;
+        } else if (mapId_ == 3) {  // Cavern: high floor, pockets, room for a roof
+            const float basin = 0.55f + 0.45f * std::sin(t * kPi);
+            h = 430 + (int)(90.f * basin) + nse / 3 - (int)(70.f * hump(t, 0.5f, 0.04f));
+        } else {  // Mesa: two plateaus split by a canyon
+            const float edge = t < 0.14f ? (0.14f - t) / 0.14f : (t > 0.86f ? (t - 0.86f) / 0.14f : 0.f);
+            const float canyon = hump(t, 0.50f, 0.010f);
+            h = 210 + (int)(320.f * canyon) + (int)(200.f * edge) + nse / 4;
         }
-        heights_[x] = clampi(h, 55, 310);
+        heights_[x] = clampi(h, 70, kWaterY);
     }
-    int tmp[kW];
-    const int smooth = mapId_ == 4 ? 10 : 6;
+    std::vector<int> tmp((size_t)kW);
+    const int smooth = mapId_ == 1 ? 8 : (mapId_ == 4 ? 16 : 10);
     for (int x = 0; x < kW; x++) {
         int acc = 0, n = 0;
         for (int d = -smooth; d <= smooth; d++) {
@@ -326,43 +332,101 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
             acc += heights_[xx];
             n++;
         }
-        tmp[x] = acc / n;
+        tmp[(size_t)x] = acc / n;
     }
-    for (int x = 0; x < kW; x++) heights_[x] = tmp[x];
+    for (int x = 0; x < kW; x++) heights_[x] = tmp[(size_t)x];
+    if (mapId_ == 1) {
+        for (int x = 0; x < kW; x++) {
+            const float t = (float)x / (float)(kW - 1);
+            const float land = hump(t, 0.11f, 0.0042f) + hump(t, 0.37f, 0.0050f)
+                + hump(t, 0.63f, 0.0046f) + hump(t, 0.88f, 0.0042f);
+            if (land < 0.22f) heights_[x] = kWaterY;
+        }
+    }
 
-    auto addLedge = [&](int x, int y, int w, int h = 14) {
-        x = clampi(x, 12, kW - 60);
-        w = clampi(w, 48, kW - x - 12);
-        y = clampi(y, 36, kWaterY - 28);
-        h = clampi(h, 10, 22);
+    auto addLedge = [&](int x, int y, int w, int h = 16) {
+        x = clampi(x, 16, kW - 80);
+        w = clampi(w, 56, kW - x - 16);
+        y = clampi(y, 48, kWaterY - 36);
+        h = clampi(h, 12, 28);
         const int mid = clampi(x + w / 2, 0, kW - 1);
-        if (y + h + 12 >= heights_[mid]) return;
+        if (y + h + 10 >= heights_[mid] && heights_[mid] < kWaterY - 8) return;
         ledges_.push_back(Ledge{(float)x, (float)y, (float)w, (float)h});
     };
+    auto addCave = [&](int x, int y, int r) {
+        x = clampi(x, r + 8, kW - r - 8);
+        y = clampi(y, r + 24, kWaterY - r - 8);
+        craters_.push_back(Crater{(float)x, (float)y, (float)r});
+    };
     if (mapId_ == 0) {
-        nLevels_ = 2;
-        addLedge(80, heights_[120] - 78, 108);
-        addLedge(420, heights_[470] - 74, 118);
+        nLevels_ = 3;
+        addLedge(80, 210, 220);
+        addLedge(420, 168, 180);
+        addLedge(780, 230, 240);
+        addLedge(1180, 175, 200);
+        addLedge(1540, 220, 230);
+        addLedge(260, 320, 150);
+        addLedge(980, 340, 170);
+        addLedge(1480, 355, 160);
+        addCave(520, 430, 48);
+        addCave(1320, 450, 42);
     } else if (mapId_ == 1) {
-        nLevels_ = 2;
-        addLedge(90, 118, 96);
-        addLedge(430, 114, 100);
+        nLevels_ = 3;
+        addLedge(70, 160, 140);
+        addLedge(640, 150, 160);
+        addLedge(1140, 155, 150);
+        addLedge(1620, 165, 140);
+        addLedge(180, 250, 100);
+        addLedge(760, 240, 110);
+        addLedge(1280, 255, 120);
+        addCave(360, 380, 36);
+        addCave(980, 370, 40);
+        addCave(1500, 390, 34);
     } else if (mapId_ == 2) {
-        nLevels_ = 3;
-        addLedge(28, 88, 150);
-        addLedge(28, 150, 190);
-        addLedge(430, 96, 160);
-    } else if (mapId_ == 3) {
         nLevels_ = 4;
-        addLedge(24, 46, 250, 16);
-        addLedge(340, 46, 270, 16);
-        addLedge(150, 128, 124);
-        addLedge(380, 168, 132);
+        addLedge(40, 90, 280, 18);
+        addLedge(40, 200, 340, 18);
+        addLedge(40, 320, 380);
+        addLedge(520, 140, 220);
+        addLedge(700, 250, 260);
+        addLedge(980, 180, 240);
+        addLedge(1180, 300, 280);
+        addLedge(1480, 120, 300, 18);
+        addLedge(1520, 240, 260);
+        addCave(640, 400, 52);
+        addCave(1100, 480, 46);
+    } else if (mapId_ == 3) {
+        nLevels_ = 5;
+        addLedge(20, 48, kW - 48, 26);  // cave roof
+        addLedge(80, 150, 260, 18);
+        addLedge(520, 140, 220);
+        addLedge(900, 165, 280, 18);
+        addLedge(1320, 145, 240);
+        addLedge(1640, 160, 200);
+        addLedge(180, 280, 200);
+        addLedge(620, 270, 240);
+        addLedge(1080, 300, 220);
+        addLedge(1480, 275, 250);
+        addLedge(360, 400, 180);
+        addLedge(880, 410, 200);
+        addLedge(1400, 390, 190);
+        addCave(480, 500, 54);
+        addCave(960, 520, 60);
+        addCave(1440, 505, 50);
     } else {
-        nLevels_ = 3;
-        addLedge(70, 98, 140);
-        addLedge(430, 98, 140);
-        addLedge(210, 152, 210);
+        nLevels_ = 4;
+        addLedge(60, 120, 360, 18);
+        addLedge(80, 230, 300);
+        addLedge(1500, 120, 340, 18);
+        addLedge(1560, 230, 280);
+        addLedge(420, 180, 200);
+        addLedge(1280, 175, 200);
+        addLedge(700, 280, 180);
+        addLedge(1040, 290, 170);
+        addLedge(820, 150, 220, 16);
+        addCave(960, 420, 58);
+        addCave(480, 500, 40);
+        addCave(1480, 490, 38);
     }
 
     wind_ = kWindMin + (kWindMax - kWindMin) * ((rnd() & 1023) / 1023.f);
@@ -378,15 +442,25 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
         w.facing = team < (nTeams_ + 1) / 2 ? 1 : -1;
         w.alive = true;
         const int bandW = kW / nTeams_;
-        const int band0 = team * bandW + 24;
-        const int band1 = (team + 1) * bandW - 24;
-        const int span = std::max(20, band1 - band0);
+        const int band0 = team * bandW + 32;
+        const int band1 = (team + 1) * bandW - 32;
+        const int span = std::max(40, band1 - band0);
         w.x = (float)(band0 + (span * (slot + 1)) / (perTeam + 1));
-        w.y = (float)standY((int)w.x, kWaterY - 16);
+        w.y = (float)standY((int)w.x, kWaterY - 24);
         w.grounded = true;
         if (w.y >= kWaterY) {
-            w.x = (float)clampi(band0 + span / 2, 24, kW - 24);
-            w.y = (float)standY((int)w.x, kWaterY - 16);
+            for (int x = band0; x < band1; x += 6) {
+                const int sy = standY(x, kWaterY - 24);
+                if (sy < kWaterY) {
+                    w.x = (float)x;
+                    w.y = (float)sy;
+                    break;
+                }
+            }
+        }
+        if (w.y >= kWaterY) {
+            w.x = (float)clampi(band0 + span / 2, 32, kW - 32);
+            w.y = (float)standY((int)w.x, kWaterY - 24);
         }
         worms_.push_back(w);
     };
@@ -446,7 +520,7 @@ void Game::fireShotgun(Worm& w) {
         float x = w.x + (float)w.facing * 8.f * ca;
         float y = w.y - 8.f - 8.f * sa;
         bool hit = false;
-        for (int d = 0; d < 48; d++) {
+        for (int d = 0; d < 80; d++) {
             x += (float)w.facing * ca * 2.4f;
             y -= sa * 2.4f;
             if (y >= kWaterY || solid((int)x, (int)y)) {
@@ -465,7 +539,7 @@ void Game::firePunch(Worm& w) {
 
 void Game::startAirStrike(Worm& w) {
     const float ca = std::cos(w.aim), sa = std::sin(w.aim);
-    float x = w.x + (float)w.facing * 70.f * ca;
+    float x = w.x + (float)w.facing * 180.f * ca;
     x = std::clamp(x, 24.f, (float)kW - 24.f);
     (void)sa;
     pendingStrike_ = 3;
@@ -493,7 +567,7 @@ void Game::fireShot(Worm& w, float power) {
     if (weapon_ == kFirePunch) { firePunch(w); return; }
     if (weapon_ == kAirStrike) { startAirStrike(w); return; }
     power = std::clamp(power, kChargeMin, kChargeMax);
-    const float speed = 5.5f + 11.f * power;
+    const float speed = 7.5f + 15.f * power;
     const float ca = std::cos(w.aim), sa = std::sin(w.aim);
     proj_.active = true;
     proj_.weapon = weapon_;

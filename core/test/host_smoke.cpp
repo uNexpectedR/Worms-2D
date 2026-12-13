@@ -121,12 +121,12 @@ int main(int argc, char** argv) {
         std::cerr << "practice newGame should set practice:true\n";
         return 1;
     }
-    if (fieldInt(ng, "width") != 640 || fieldInt(ng, "height") != 360) {
-        std::cerr << "expected 640x360\n";
+    if (fieldInt(ng, "width") != worms::kW || fieldInt(ng, "height") != worms::kH) {
+        std::cerr << "expected " << worms::kW << "x" << worms::kH << "\n";
         return 1;
     }
     const auto heights0 = parseInts(arrayOf(ng, "heights"));
-    if ((int)heights0.size() != 640) {
+    if ((int)heights0.size() != worms::kW) {
         std::cerr << "heights " << heights0.size() << "\n";
         return 1;
     }
@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
               << " worms=" << worms.size() << " craters=" << craters.size()
               << " wait=" << wait << "\n";
 
-    const int W = 640, H = 360;
+    const int W = worms::kW, H = worms::kH;
     const auto heights = parseInts(arrayOf(last, "heights"));
     std::vector<unsigned char> img((size_t)W * H * 3, 0);
     auto put = [&](int x, int y, int r, int g, int b) {
@@ -201,7 +201,7 @@ int main(int argc, char** argv) {
     };
     for (int y = 0; y < H; y++) {
         for (int x = 0; x < W; x++) {
-            if (y >= H - 12) put(x, y, 40, 80, 140);
+            if (y >= worms::kWaterY) put(x, y, 40, 80, 140);
             else if (x < (int)heights.size() && y >= heights[(size_t)x] && !inCrater(x, y)) {
                 put(x, y, 90, 140, 70);
             } else {
@@ -696,19 +696,26 @@ int main(int argc, char** argv) {
               << " craters=" << parseObjects(arrayOf(last, "craters")).size() << "\n";
 
     const std::string ngC = host->newGame("{\"practice\":true,\"seed\":7,\"map\":3}");
-    if (fieldInt(ngC, "nLevels") != 4 || parseObjects(arrayOf(ngC, "ledges")).size() < 3) {
-        std::cerr << "cavern should be 4 levels with ledges, nLevels=" << fieldInt(ngC, "nLevels")
+    if (fieldInt(ngC, "nLevels") != 5 || parseObjects(arrayOf(ngC, "ledges")).size() < 8) {
+        std::cerr << "cavern should be 5 levels with ledges, nLevels=" << fieldInt(ngC, "nLevels")
                   << " ledges=" << parseObjects(arrayOf(ngC, "ledges")).size() << "\n";
         return 1;
     }
     const std::string ngCl = host->newGame("{\"practice\":true,\"seed\":7,\"map\":2}");
-    if (fieldInt(ngCl, "nLevels") != 3) {
+    if (fieldInt(ngCl, "nLevels") != 4) {
         std::cerr << "cliffs nLevels " << fieldInt(ngCl, "nLevels") << "\n";
+        return 1;
+    }
+    int sea = 0;
+    for (int h : hIsle) if (h >= worms::kWaterY - 8) sea++;
+    if (sea < 80) {
+        std::cerr << "islands should have water gaps, seaCols=" << sea << "\n";
         return 1;
     }
     std::cout << "map levels cavern=" << fieldInt(ngC, "nLevels")
               << " cliffs=" << fieldInt(ngCl, "nLevels")
-              << " cavernLedges=" << parseObjects(arrayOf(ngC, "ledges")).size() << "\n";
+              << " cavernLedges=" << parseObjects(arrayOf(ngC, "ledges")).size()
+              << " islandSea=" << sea << "\n";
 
     return 0;
 }
