@@ -12,7 +12,7 @@ GameShell {
     focus: true
     coreName: "worms_core"
     title: "Worms"
-    blurb: "1P vs AI or 2P hot-seat on one keyboard, or an Online Match (Red vs Blue) on a Logos Delivery room. Space always fires. Hold fire to charge."
+    blurb: "Tight classic Worms screen. 1P vs AI or 2P hot-seat on one keyboard, or an Online Match (Red vs Blue) on a Logos Delivery room. Space always fires. Hold fire to charge."
     help: "←→/AD walk · ↑↓ aim · Space or FIRE charge/fire · Tab cycle · 1 Bazooka 2 Grenade 3 Shotgun 4 Punch 5 Airstrike 6 Holy · drag pan · Z/X or wheel or Zoom +/− · P pause · Esc give up"
     panelWidth: 280
     wonText: function (f) {
@@ -48,9 +48,10 @@ GameShell {
     property bool showOnline: false
     property int onlineTeam: -1
     property int pickMap: -1
-    property real camZoom: 1.7
-    property real camLookX: 1280
-    property real camLookY: 520
+    property real camZoom: 1.9
+    property real camLookX: 640
+    property real camLookY: 340
+    property real wormScale: 1.35
     property bool camFollow: true
     property real panLastX: 0
     property real panLastY: 0
@@ -59,20 +60,20 @@ GameShell {
     property var mapChoices: ["Random", "Hills", "Islands", "Cliffs", "Cavern", "Mesa"]
     function keepPlayFocus() { root.forceActiveFocus() }
     function zoomIn() {
-        root.camZoom = Math.min(2.8, Math.round((root.camZoom + 0.25) * 100) / 100)
+        root.camZoom = Math.min(2.6, Math.round((root.camZoom + 0.25) * 100) / 100)
         root.keepPlayFocus()
         scr.requestPaint()
     }
     function zoomOut() {
-        root.camZoom = Math.max(0.45, Math.round((root.camZoom - 0.25) * 100) / 100)
+        root.camZoom = Math.max(1.0, Math.round((root.camZoom - 0.25) * 100) / 100)
         root.keepPlayFocus()
         scr.requestPaint()
     }
     function resetCam() {
-        root.camLookX = 1280
-        root.camLookY = 520
+        root.camLookX = 640
+        root.camLookY = 340
         root.camFollow = true
-        root.camZoom = 1.7
+        root.camZoom = 1.9
     }
     function mapPayload() {
         if (root.pickMap < 0) return "random"
@@ -186,7 +187,7 @@ GameShell {
             const w = worms[i]
             const prev = seen[w.id]
             if (prev !== undefined && w.hp < prev)
-                dmg.push({ x: w.x, y: w.y - 22, d: prev - w.hp, t: tick })
+                dmg.push({ x: w.x, y: w.y - 30, d: prev - w.hp, t: tick })
             seen[w.id] = w.hp
         }
         if (dmg.length) root.floats = root.floats.concat(dmg)
@@ -467,6 +468,7 @@ GameShell {
     }
     function drawWorm(ctx, w, f, tick) {
         const live = !!w.alive
+        const sc = root.wormScale
         const bob = live ? Math.sin(tick * 0.21 + w.id * 1.7) * 1.15 : 0
         const facing = w.facing >= 0 ? 1 : -1
         const peach = live ? "#f3b39a" : "#7a7a7a"
@@ -474,6 +476,7 @@ GameShell {
         const team = teamColor(w.team)
         ctx.save()
         ctx.translate(w.x, w.y + bob)
+        ctx.scale(sc, sc)
         if (!live) ctx.rotate(facing * 1.15)
         ctx.fillStyle = pink
         oval(ctx, facing * -1.2, -5.2, 5.4, 4.2)
@@ -524,21 +527,21 @@ GameShell {
         ctx.restore()
         if (live) {
             ctx.fillStyle = "#101410"
-            ctx.font = "bold 8px sans-serif"
+            ctx.font = "bold 11px sans-serif"
             ctx.textAlign = "center"
-            ctx.fillText(String(Math.max(0, w.hp)), w.x + 1, w.y - 30 + bob)
+            ctx.fillText(String(Math.max(0, w.hp)), w.x + 1, w.y - 32 * sc + bob)
             ctx.fillStyle = team
-            ctx.fillText(String(Math.max(0, w.hp)), w.x, w.y - 31 + bob)
+            ctx.fillText(String(Math.max(0, w.hp)), w.x, w.y - 33 * sc + bob)
             ctx.textAlign = "start"
         }
         if (active) {
             const pulse = 2.2 + Math.sin(tick * 0.28) * 1.6
             ctx.save()
-            ctx.translate(w.x, w.y - 40 + bob - pulse)
+            ctx.translate(w.x, w.y - 42 * sc + bob - pulse)
             ctx.beginPath()
-            ctx.moveTo(0, 7)
-            ctx.lineTo(-5, 0)
-            ctx.lineTo(5, 0)
+            ctx.moveTo(0, 8)
+            ctx.lineTo(-6, 0)
+            ctx.lineTo(6, 0)
             ctx.closePath()
             ctx.fillStyle = "#ffe566"
             ctx.strokeStyle = "#3a2a00"
@@ -608,7 +611,7 @@ GameShell {
         const wep = f.weapon || 0
         const team = teamTint(w.team)
         const hs = f.heights || []
-        const waterY = (f.height || 960) - 16
+        const waterY = (f.height || 640) - 16
         const power = f.charging ? Math.max(0.1, Math.min(1, f.chargePower || 0.1)) : 0.55
         const speed = 7.5 + 15 * power
         const gravity = 0.20
@@ -667,7 +670,7 @@ GameShell {
         }
         if (wep === 4) {
             let tx = w.x + facing * 180 * ca
-            tx = Math.max(24, Math.min((f.width || 2560) - 24, tx))
+            tx = Math.max(24, Math.min((f.width || 1280) - 24, tx))
             ctx.strokeStyle = team
             ctx.setLineDash([4, 4])
             ctx.lineWidth = 1.4
@@ -719,74 +722,74 @@ GameShell {
         ctx.restore()
     }
     function drawHud(ctx, f, W, H, hp, n) {
-        const y = H - 32
+        const y = H - 40
         ctx.fillStyle = "#d0101210"
-        ctx.fillRect(0, y, W, 32)
+        ctx.fillRect(0, y, W, 40)
         ctx.fillStyle = "#80ffffff"
         ctx.fillRect(0, y, W, 1)
         const teams = 2
-        const barW = 132
+        const barW = 148
         for (let t = 0; t < teams; t++) {
-            const x = 8 + t * (barW + 6)
+            const x = 8 + t * (barW + 8)
             const max = Math.max(1, (n[t] || 0) * 100)
             ctx.fillStyle = "#1a1a1a"
-            ctx.fillRect(x, y + 8, barW, 10)
+            ctx.fillRect(x, y + 10, barW, 14)
             ctx.fillStyle = teamColor(t)
-            ctx.fillRect(x, y + 8, barW * Math.max(0, hp[t] || 0) / max, 10)
+            ctx.fillRect(x, y + 10, barW * Math.max(0, hp[t] || 0) / max, 14)
             ctx.fillStyle = "#fff"
-            ctx.font = "bold 8px sans-serif"
+            ctx.font = "bold 11px sans-serif"
             ctx.textAlign = "start"
-            ctx.fillText(teamName(t).slice(0, 1) + " " + (hp[t] || 0), x + 2, y + 16)
+            ctx.fillText(teamName(t).slice(0, 1) + " " + (hp[t] || 0), x + 4, y + 21)
         }
         const sec = Math.max(0, Math.ceil((f.turnTimer || 0) / 30))
         const team = teamName(f.activeTeam)
         ctx.fillStyle = "#f0f6f0"
-        ctx.font = "bold 9px sans-serif"
+        ctx.font = "bold 12px sans-serif"
         ctx.textAlign = "center"
-        ctx.fillText(team + "  " + sec + "s", W / 2, y + 12)
+        ctx.fillText(team + "  " + sec + "s", W / 2, y + 16)
         if (f.practice) {
-            ctx.font = "8px sans-serif"
+            ctx.font = "10px sans-serif"
             ctx.fillStyle = "#c8d8c8"
-            ctx.fillText("practice", W / 2, y + 22)
+            ctx.fillText("practice", W / 2, y + 30)
         }
         const wind = f.wind || 0
-        const gx = W / 2, gy = 14
+        const gx = W / 2, gy = 18
         ctx.textAlign = "start"
         ctx.fillStyle = "#d0181c18"
-        ctx.fillRect(gx - 54, gy - 8, 108, 16)
+        ctx.fillRect(gx - 62, gy - 10, 124, 20)
         ctx.strokeStyle = "#e8efe9"
         ctx.lineWidth = 1
-        ctx.strokeRect(gx - 54, gy - 8, 108, 16)
+        ctx.strokeRect(gx - 62, gy - 10, 124, 20)
         const mag = Math.min(1, Math.abs(wind) / 0.15)
         ctx.fillStyle = wind >= 0 ? "#e74c3c" : "#3498db"
-        ctx.fillRect(gx, gy - 5, (wind >= 0 ? 1 : -1) * mag * 48, 10)
+        ctx.fillRect(gx, gy - 6, (wind >= 0 ? 1 : -1) * mag * 54, 12)
         ctx.fillStyle = "#f4f8f4"
-        ctx.font = "bold 9px sans-serif"
+        ctx.font = "bold 11px sans-serif"
         ctx.textAlign = "center"
-        ctx.fillText(wind >= 0 ? ">>> WIND" : "WIND <<<", gx, gy + 4)
+        ctx.fillText(wind >= 0 ? ">>> WIND" : "WIND <<<", gx, gy + 5)
         ctx.textAlign = "start"
         const wepName = f.weaponName || "Bazooka"
         ctx.fillStyle = "#e8b04a"
-        ctx.fillRect(8, 8, 148, 16)
+        ctx.fillRect(8, 8, 168, 20)
         ctx.strokeStyle = "#ffe082"
-        ctx.strokeRect(8, 8, 148, 16)
+        ctx.strokeRect(8, 8, 168, 20)
         ctx.fillStyle = "#1a1408"
-        ctx.font = "bold 8px sans-serif"
+        ctx.font = "bold 11px sans-serif"
         ctx.textAlign = "start"
-        ctx.fillText((f.weapon + 1) + "  " + wepName + "  [Tab]", 14, 20)
+        ctx.fillText((f.weapon + 1) + "  " + wepName + "  [Tab]", 14, 22)
         if (f.mapName) {
             ctx.fillStyle = "#d0161c18"
-            ctx.fillRect(162, 8, 88, 16)
+            ctx.fillRect(182, 8, 100, 20)
             ctx.fillStyle = "#f0f6f0"
-            ctx.fillText(f.mapName, 168, 20)
+            ctx.fillText(f.mapName, 188, 22)
         }
         if (f.charging) {
             ctx.fillStyle = "#d0161c18"
-            ctx.fillRect(W - 108, 8, 100, 12)
+            ctx.fillRect(W - 120, 8, 112, 14)
             ctx.fillStyle = "#e8b04a"
-            ctx.fillRect(W - 108, 8, 100 * (f.chargePower || 0), 12)
+            ctx.fillRect(W - 120, 8, 112 * (f.chargePower || 0), 14)
             ctx.strokeStyle = "#ffe082"
-            ctx.strokeRect(W - 108, 8, 100, 12)
+            ctx.strokeRect(W - 120, 8, 112, 14)
         }
     }
 
@@ -804,8 +807,8 @@ GameShell {
                 ctx.fillRect(0, 0, width, height)
                 return
             }
-            const W = (f.width || (f.stage && f.stage.w) || 2560)
-            const H = (f.height || (f.stage && f.stage.h) || 960)
+            const W = (f.width || (f.stage && f.stage.w) || 1280)
+            const H = (f.height || (f.stage && f.stage.h) || 640)
             const pal = root.themeFor(f)
             ctx.fillStyle = pal.sky[0]
             ctx.fillRect(0, 0, width, height)
@@ -937,8 +940,8 @@ GameShell {
             onPositionChanged: {
                 if (!pressed) return
                 const f = root.fr || root.info
-                const W = (f && (f.width || (f.stage && f.stage.w))) || 2560
-                const H = (f && (f.height || (f.stage && f.stage.h))) || 960
+                const W = (f && (f.width || (f.stage && f.stage.w))) || 1280
+                const H = (f && (f.height || (f.stage && f.stage.h))) || 640
                 const fit = Math.min(scr.width / W, scr.height / H)
                 const sc = Math.max(0.05, fit * root.camZoom)
                 root.camLookX -= (mouse.x - root.panLastX) / sc

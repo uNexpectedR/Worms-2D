@@ -9,10 +9,11 @@
 namespace worms {
 
 constexpr int kTickHz = 30;
-constexpr int kW = 2560;  // wide Worms-like battlefield (islands, caves, overhangs)
-constexpr int kH = 960;
+constexpr int kW = 1280;  // tight classic Worms screen (islands/caves, drag-pan)
+constexpr int kH = 640;
 constexpr int kWaterY = kH - 16;
-constexpr int kCraterR = 32;
+constexpr int kCraterR = 28;
+constexpr int kSpawnGap = 72;
 constexpr int kHp = 100;
 constexpr int kTurnMin = 20 * kTickHz;
 constexpr int kTurnMax = 30 * kTickHz;

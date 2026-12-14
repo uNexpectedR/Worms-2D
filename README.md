@@ -72,7 +72,7 @@ Turns last 20–30 s at 30 Hz. After a shot settles or the timer hits 0, the nex
 
 Controls (from the view): ←→/AD walk · ↑↓ aim · **Space always fires** (or hold the on-screen FIRE pad to charge) · Tab cycle weapons · 1 Bazooka (wind) · 2 Grenade (bounce+fuse) · 3 Shotgun · 4 Fire Punch · 5 Air Strike · 6 Holy Grenade · drag the map to pan · double-click to follow the active worm · **Z / mouse wheel / Zoom +/−** (zoom pads do not steal Space) · P pause · Esc give up.
 
-Five maps (Hills, Islands, Cliffs, Cavern, Mesa) or Random on a **2560×960** battlefield with 4–6 stacked levels, islands, caves, and overhangs. `newGame` accepts `"map":0–4` or `"map":"random"`. Overlay groups map pick and play modes. Default view is zoomed in on the active worm; zoom out to see the whole island, drag to pan.
+Five maps (Hills, Islands, Cliffs, Cavern, Mesa) or Random on a **1280×640** battlefield with 4–6 stacked levels, denser islands, caves, and overhangs. `newGame` accepts `"map":0–4` or `"map":"random"`. Overlay groups map pick and play modes. Default view fills the playfield on the active worm; zoom out to see the whole island, drag to pan.
 
 ## GameShell is gamekit-compatible
 

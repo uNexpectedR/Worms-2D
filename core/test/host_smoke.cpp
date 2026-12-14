@@ -131,6 +131,22 @@ int main(int argc, char** argv) {
         std::cerr << "heights " << heights0.size() << "\n";
         return 1;
     }
+    {
+        const auto spawn = parseObjects(arrayOf(ng, "worms"));
+        for (size_t i = 0; i < spawn.size(); i++) {
+            if (fieldNum(spawn[i].raw, "y") >= worms::kWaterY - 24) {
+                std::cerr << "spawn too close to water y=" << fieldNum(spawn[i].raw, "y") << "\n";
+                return 1;
+            }
+            for (size_t j = i + 1; j < spawn.size(); j++) {
+                const double dx = fieldNum(spawn[i].raw, "x") - fieldNum(spawn[j].raw, "x");
+                if (std::abs(dx) < 24) {
+                    std::cerr << "spawn spacing too tight dx=" << dx << "\n";
+                    return 1;
+                }
+            }
+        }
+    }
     const int caves0 = (int)parseObjects(arrayOf(ng, "craters")).size();
     const int t0 = fieldInt(ng, "turnTimer");
     if (t0 < 20 * 30 || t0 > 30 * 30) {
@@ -241,6 +257,15 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::cout << "gameplay " << ppmPath << " craters=" << craters.size() << "\n";
+    if (argc > 2) {
+        std::ofstream js(argv[2]);
+        js << last;
+        if (!js) {
+            std::cerr << "write " << argv[2] << " failed\n";
+            return 1;
+        }
+        std::cout << "frame json " << argv[2] << "\n";
+    }
 
     const std::string ab = host->abandon(gameId);
     if (ab.find("\"ok\":true") == std::string::npos) return 1;
@@ -665,7 +690,7 @@ int main(int argc, char** argv) {
     }
     int sea = 0;
     for (int h : hIsle) if (h >= worms::kWaterY - 8) sea++;
-    if (sea < 200) {
+    if (sea < 80) {
         std::cerr << "islands should have water gaps, seaCols=" << sea << "\n";
         return 1;
     }
