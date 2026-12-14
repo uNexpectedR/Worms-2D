@@ -21,5 +21,10 @@ jobs:
     with:
       module_path: ui
       variants: "darwin-arm64,linux-amd64"
+      # macos-latest often sits queued then cancels after ~15 min with
+      # "job was not acquired by Runner" (no steps, empty runner_name).
+      # The reusable workflow then publishes a linux-only partial package
+      # (fail-fast: false). Pin macos-15 so darwin-arm64 actually builds.
+      build_runners: '{"darwin-arm64":"macos-15"}'
       skip_if_published: ${{ github.event_name != 'workflow_dispatch' || !inputs.force_build }}
       signing_mode: none

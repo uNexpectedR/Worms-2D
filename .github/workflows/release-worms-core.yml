@@ -22,5 +22,7 @@ jobs:
     with:
       module_path: core
       variants: "darwin-arm64,linux-amd64"
+      # Same GitHub-hosted macOS arm64 queue cancel as the UI workflow.
+      build_runners: '{"darwin-arm64":"macos-15"}'
       skip_if_published: ${{ github.event_name != 'workflow_dispatch' || !inputs.force_build }}
       signing_mode: none
