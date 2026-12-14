@@ -185,11 +185,11 @@ const char* teamName(int t) {
 namespace {
 int weaponRadius(int w) {
     switch (w) {
-        case kGrenade: return 22;
-        case kShotgun: return 11;
-        case kFirePunch: return 14;
-        case kAirStrike: return 16;
-        case kHolyGrenade: return 40;
+        case kGrenade: return 20;
+        case kShotgun: return 10;
+        case kFirePunch: return 12;
+        case kAirStrike: return 14;
+        case kHolyGrenade: return 36;
         default: return kCraterR;
     }
 }
@@ -297,36 +297,39 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
         const float d = t - c;
         return std::exp(-(d * d) / sig);
     };
+    auto px = [&](float u) { return clampi((int)std::lround(u * (float)(kW - 1)), 0, kW - 1); };
+    auto py = [&](float v) { return clampi((int)std::lround(v * (float)(kH - 1)), 8, kWaterY - 8); };
     for (int x = 0; x < kW; x++) {
         const float t = (float)x / (float)(kW - 1);
-        const int nse = bump(x);
-        int h = 480;
-        if (mapId_ == 0) {  // Hills: rolling ridges, 4 walkable bands, cave mouths
-            h = 420 + (int)(170.f * std::sin(t * kPi * 4.4f) + 80.f * std::sin(t * kPi * 9.6f + 0.5f)
-                + 36.f * std::sin(t * kPi * 18.f + 1.2f)) + nse;
-        } else if (mapId_ == 1) {  // Islands: six land masses with water gaps
-            const float land = hump(t, 0.08f, 0.0024f) + hump(t, 0.25f, 0.0028f)
-                + hump(t, 0.42f, 0.0026f) + hump(t, 0.58f, 0.0028f)
-                + hump(t, 0.75f, 0.0025f) + hump(t, 0.92f, 0.0024f);
-            if (land < 0.26f) h = kWaterY;
-            else h = kWaterY - (int)(land * 520.f) - nse / 3;
+        const int nse = bump(x) * 2 / 3;
+        int h = kH / 2;
+        if (mapId_ == 0) {  // Hills: denser ridges, 4 walkable bands, cave mouths
+            h = py(0.44f) + (int)(0.18f * kH * std::sin(t * kPi * 5.2f)
+                + 0.09f * kH * std::sin(t * kPi * 11.4f + 0.5f)
+                + 0.04f * kH * std::sin(t * kPi * 22.f + 1.2f)) + nse;
+        } else if (mapId_ == 1) {  // Islands: five land masses with tighter water gaps
+            const float land = hump(t, 0.08f, 0.0036f) + hump(t, 0.29f, 0.0038f)
+                + hump(t, 0.50f, 0.0037f) + hump(t, 0.71f, 0.0038f) + hump(t, 0.92f, 0.0036f);
+            if (land < 0.36f) h = kWaterY;
+            else h = kWaterY - (int)(land * 0.50f * kH) - nse / 3;
         } else if (mapId_ == 2) {  // Cliffs: five terraces, high left → low right
-            const float step = t < 0.18f ? 0.f : (t < 0.36f ? 0.22f : (t < 0.54f ? 0.44f : (t < 0.72f ? 0.66f : 0.88f)));
-            const float notch = hump(t, 0.36f, 0.008f) + hump(t, 0.72f, 0.007f);
-            h = 180 + (int)(420.f * step) - (int)(110.f * notch) + nse / 2;
+            const float step = t < 0.20f ? 0.f : (t < 0.40f ? 0.25f : (t < 0.60f ? 0.50f : (t < 0.80f ? 0.75f : 1.f)));
+            const float notch = hump(t, 0.40f, 0.010f) + hump(t, 0.80f, 0.009f);
+            h = py(0.18f) + (int)(0.44f * kH * step) - (int)(0.12f * kH * notch) + nse / 2;
         } else if (mapId_ == 3) {  // Cavern: high floor, pockets, room for a roof
-            const float basin = 0.50f + 0.50f * std::sin(t * kPi * 1.4f);
-            h = 560 + (int)(120.f * basin) + nse / 3 - (int)(90.f * hump(t, 0.33f, 0.03f))
-                - (int)(80.f * hump(t, 0.68f, 0.028f));
+            const float basin = 0.50f + 0.50f * std::sin(t * kPi * 1.6f);
+            h = py(0.58f) + (int)(0.13f * kH * basin) + nse / 3
+                - (int)(0.10f * kH * hump(t, 0.32f, 0.028f))
+                - (int)(0.09f * kH * hump(t, 0.68f, 0.026f));
         } else {  // Mesa: two plateaus split by a canyon, drooping rims
-            const float edge = t < 0.12f ? (0.12f - t) / 0.12f : (t > 0.88f ? (t - 0.88f) / 0.12f : 0.f);
-            const float canyon = hump(t, 0.50f, 0.008f);
-            h = 240 + (int)(460.f * canyon) + (int)(280.f * edge) + nse / 4;
+            const float edge = t < 0.14f ? (0.14f - t) / 0.14f : (t > 0.86f ? (t - 0.86f) / 0.14f : 0.f);
+            const float canyon = hump(t, 0.50f, 0.010f);
+            h = py(0.24f) + (int)(0.48f * kH * canyon) + (int)(0.30f * kH * edge) + nse / 4;
         }
-        heights_[x] = clampi(h, 90, kWaterY);
+        heights_[x] = clampi(h, 56, kWaterY);
     }
     std::vector<int> tmp((size_t)kW);
-    const int smooth = mapId_ == 1 ? 10 : (mapId_ == 4 ? 18 : 12);
+    const int smooth = mapId_ == 1 ? 4 : (mapId_ == 4 ? 12 : 8);
     for (int x = 0; x < kW; x++) {
         int acc = 0, n = 0;
         for (int d = -smooth; d <= smooth; d++) {
@@ -340,131 +343,127 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
     if (mapId_ == 1) {
         for (int x = 0; x < kW; x++) {
             const float t = (float)x / (float)(kW - 1);
-            const float land = hump(t, 0.08f, 0.0024f) + hump(t, 0.25f, 0.0028f)
-                + hump(t, 0.42f, 0.0026f) + hump(t, 0.58f, 0.0028f)
-                + hump(t, 0.75f, 0.0025f) + hump(t, 0.92f, 0.0024f);
-            if (land < 0.20f) heights_[x] = kWaterY;
+            const float land = hump(t, 0.08f, 0.0036f) + hump(t, 0.29f, 0.0038f)
+                + hump(t, 0.50f, 0.0037f) + hump(t, 0.71f, 0.0038f) + hump(t, 0.92f, 0.0036f);
+            if (land < 0.30f) heights_[x] = kWaterY;
         }
     }
 
-    auto addLedge = [&](int x, int y, int w, int h = 16) {
-        x = clampi(x, 16, kW - 80);
-        w = clampi(w, 56, kW - x - 16);
-        y = clampi(y, 48, kWaterY - 36);
-        h = clampi(h, 12, 36);
+    auto addLedge = [&](int x, int y, int w, int h = 14) {
+        x = clampi(x, 12, kW - 64);
+        w = clampi(w, 48, kW - x - 12);
+        y = clampi(y, 36, kWaterY - 28);
+        h = clampi(h, 10, 28);
         const int mid = clampi(x + w / 2, 0, kW - 1);
-        if (y + h + 10 >= heights_[mid] && heights_[mid] < kWaterY - 8) return;
+        if (y + h + 8 >= heights_[mid] && heights_[mid] < kWaterY - 8) return;
         ledges_.push_back(Ledge{(float)x, (float)y, (float)w, (float)h});
     };
     auto addCave = [&](int x, int y, int r) {
         x = clampi(x, r + 8, kW - r - 8);
-        y = clampi(y, r + 24, kWaterY - r - 8);
+        y = clampi(y, r + 20, kWaterY - r - 8);
         craters_.push_back(Crater{(float)x, (float)y, (float)r});
     };
     // Dirt shelf + cave under it: leftover roof is an overhang.
     auto addOverhang = [&](int x, int y, int w, int caveR) {
-        addLedge(x, y, w, 22);
-        addCave(x + w / 2, y + 22 + caveR + 6, caveR);
+        addLedge(x, y, w, 18);
+        addCave(x + w / 2, y + 18 + caveR + 4, caveR);
     };
     if (mapId_ == 0) {
         nLevels_ = 4;
-        addLedge(90, 210, 280);
-        addLedge(520, 175, 240);
-        addLedge(980, 240, 300);
-        addLedge(1480, 185, 260);
-        addLedge(1960, 230, 280);
-        addLedge(2280, 200, 220);
-        addLedge(280, 360, 180);
-        addLedge(860, 390, 220);
-        addLedge(1420, 370, 200);
-        addLedge(1980, 400, 210);
-        addOverhang(400, 500, 200, 52);
-        addOverhang(1180, 530, 240, 58);
-        addOverhang(1860, 510, 220, 50);
-        addCave(720, 680, 48);
-        addCave(1600, 700, 54);
-        addCave(2320, 660, 44);
+        addLedge(px(0.05f), py(0.22f), 140);
+        addLedge(px(0.22f), py(0.18f), 120);
+        addLedge(px(0.40f), py(0.25f), 150);
+        addLedge(px(0.62f), py(0.20f), 130);
+        addLedge(px(0.82f), py(0.24f), 140);
+        addLedge(px(0.12f), py(0.38f), 90);
+        addLedge(px(0.35f), py(0.41f), 110);
+        addLedge(px(0.58f), py(0.39f), 100);
+        addLedge(px(0.80f), py(0.42f), 105);
+        addOverhang(px(0.16f), py(0.52f), 100, 34);
+        addOverhang(px(0.46f), py(0.55f), 120, 38);
+        addOverhang(px(0.74f), py(0.53f), 110, 32);
+        addCave(px(0.28f), py(0.72f), 32);
+        addCave(px(0.62f), py(0.74f), 36);
+        addCave(px(0.90f), py(0.70f), 28);
     } else if (mapId_ == 1) {
         nLevels_ = 4;
-        addLedge(80, 180, 160);
-        addLedge(560, 165, 180);
-        addLedge(980, 175, 170);
-        addLedge(1400, 160, 180);
-        addLedge(1840, 170, 160);
-        addLedge(2260, 185, 170);
-        addLedge(140, 290, 110);
-        addLedge(640, 275, 120);
-        addLedge(1080, 285, 130);
-        addLedge(1500, 270, 120);
-        addLedge(1920, 280, 110);
-        addLedge(2320, 295, 120);
-        addOverhang(200, 420, 140, 36);
-        addOverhang(1100, 410, 150, 40);
-        addOverhang(1980, 430, 140, 34);
-        addCave(680, 520, 38);
-        addCave(1560, 540, 42);
-        addCave(2340, 510, 36);
+        addLedge(px(0.06f), py(0.20f), 90);
+        addLedge(px(0.26f), py(0.18f), 100);
+        addLedge(px(0.46f), py(0.19f), 95);
+        addLedge(px(0.66f), py(0.18f), 100);
+        addLedge(px(0.86f), py(0.21f), 90);
+        addLedge(px(0.08f), py(0.32f), 64);
+        addLedge(px(0.28f), py(0.30f), 70);
+        addLedge(px(0.48f), py(0.31f), 72);
+        addLedge(px(0.68f), py(0.30f), 70);
+        addLedge(px(0.88f), py(0.33f), 64);
+        addOverhang(px(0.10f), py(0.46f), 80, 24);
+        addOverhang(px(0.44f), py(0.44f), 86, 26);
+        addOverhang(px(0.78f), py(0.47f), 80, 22);
+        addCave(px(0.30f), py(0.58f), 26);
+        addCave(px(0.62f), py(0.60f), 28);
+        addCave(px(0.92f), py(0.56f), 24);
     } else if (mapId_ == 2) {
         nLevels_ = 5;
-        addLedge(40, 100, 360, 20);
-        addLedge(40, 220, 420, 20);
-        addLedge(40, 360, 460);
-        addLedge(40, 500, 380);
-        addLedge(620, 150, 260);
-        addLedge(860, 280, 300);
-        addLedge(1180, 190, 280);
-        addLedge(1420, 340, 320);
-        addLedge(1760, 140, 360, 20);
-        addLedge(1820, 270, 300);
-        addLedge(2100, 400, 280);
-        addOverhang(700, 470, 220, 54);
-        addOverhang(1280, 560, 240, 50);
-        addOverhang(1900, 520, 220, 48);
-        addCave(980, 680, 56);
-        addCave(1680, 720, 50);
+        addLedge(px(0.02f), py(0.12f), 180, 16);
+        addLedge(px(0.02f), py(0.24f), 210, 16);
+        addLedge(px(0.02f), py(0.38f), 230);
+        addLedge(px(0.02f), py(0.52f), 190);
+        addLedge(px(0.24f), py(0.16f), 130);
+        addLedge(px(0.34f), py(0.30f), 150);
+        addLedge(px(0.46f), py(0.20f), 140);
+        addLedge(px(0.56f), py(0.36f), 160);
+        addLedge(px(0.70f), py(0.15f), 180, 16);
+        addLedge(px(0.72f), py(0.28f), 150);
+        addLedge(px(0.82f), py(0.42f), 140);
+        addOverhang(px(0.28f), py(0.50f), 110, 34);
+        addOverhang(px(0.50f), py(0.58f), 120, 32);
+        addOverhang(px(0.74f), py(0.54f), 110, 30);
+        addCave(px(0.38f), py(0.72f), 36);
+        addCave(px(0.66f), py(0.76f), 32);
     } else if (mapId_ == 3) {
         nLevels_ = 6;
-        addLedge(20, 56, kW - 48, 28);  // cave roof
-        addLedge(80, 170, 300, 18);
-        addLedge(560, 155, 260);
-        addLedge(1000, 180, 320, 18);
-        addLedge(1480, 160, 280);
-        addLedge(1960, 175, 260);
-        addLedge(2260, 150, 220);
-        addLedge(200, 320, 240);
-        addLedge(720, 300, 280);
-        addLedge(1240, 340, 260);
-        addLedge(1760, 310, 280);
-        addLedge(2160, 330, 240);
-        addLedge(140, 470, 220);
-        addLedge(640, 490, 240);
-        addLedge(1160, 460, 230);
-        addLedge(1680, 500, 250);
-        addLedge(2140, 470, 220);
-        addOverhang(420, 620, 220, 56);
-        addOverhang(1080, 650, 260, 62);
-        addOverhang(1760, 630, 240, 54);
-        addCave(780, 780, 58);
-        addCave(1480, 800, 64);
-        addCave(2180, 770, 52);
+        addLedge(12, py(0.07f), kW - 32, 22);  // cave roof
+        addLedge(px(0.05f), py(0.18f), 150, 14);
+        addLedge(px(0.22f), py(0.16f), 130);
+        addLedge(px(0.40f), py(0.19f), 160, 14);
+        addLedge(px(0.58f), py(0.17f), 140);
+        addLedge(px(0.76f), py(0.18f), 130);
+        addLedge(px(0.88f), py(0.16f), 110);
+        addLedge(px(0.08f), py(0.34f), 120);
+        addLedge(px(0.28f), py(0.32f), 140);
+        addLedge(px(0.48f), py(0.36f), 130);
+        addLedge(px(0.68f), py(0.33f), 140);
+        addLedge(px(0.84f), py(0.35f), 120);
+        addLedge(px(0.06f), py(0.50f), 110);
+        addLedge(px(0.26f), py(0.52f), 120);
+        addLedge(px(0.46f), py(0.49f), 115);
+        addLedge(px(0.66f), py(0.53f), 125);
+        addLedge(px(0.84f), py(0.50f), 110);
+        addOverhang(px(0.16f), py(0.64f), 110, 34);
+        addOverhang(px(0.42f), py(0.67f), 130, 38);
+        addOverhang(px(0.70f), py(0.65f), 120, 34);
+        addCave(px(0.30f), py(0.82f), 36);
+        addCave(px(0.58f), py(0.84f), 40);
+        addCave(px(0.86f), py(0.80f), 32);
     } else {
         nLevels_ = 5;
-        addLedge(60, 130, 480, 20);
-        addLedge(80, 260, 400);
-        addLedge(80, 400, 280);
-        addLedge(2020, 130, 460, 20);
-        addLedge(2080, 260, 380);
-        addLedge(2160, 400, 280);
-        addLedge(560, 200, 240);
-        addLedge(1760, 195, 240);
-        addLedge(920, 320, 220);
-        addLedge(1420, 330, 210);
-        addLedge(1080, 160, 280, 18);
-        addOverhang(480, 520, 240, 50);
-        addOverhang(1840, 510, 240, 48);
-        addCave(1280, 560, 72);
-        addCave(720, 700, 46);
-        addCave(1900, 690, 44);
+        addLedge(px(0.03f), py(0.14f), 240, 16);
+        addLedge(px(0.04f), py(0.28f), 200);
+        addLedge(px(0.04f), py(0.42f), 140);
+        addLedge(px(0.78f), py(0.14f), 230, 16);
+        addLedge(px(0.80f), py(0.28f), 190);
+        addLedge(px(0.84f), py(0.42f), 140);
+        addLedge(px(0.22f), py(0.22f), 120);
+        addLedge(px(0.68f), py(0.21f), 120);
+        addLedge(px(0.36f), py(0.34f), 110);
+        addLedge(px(0.55f), py(0.35f), 105);
+        addLedge(px(0.42f), py(0.17f), 140, 14);
+        addOverhang(px(0.18f), py(0.54f), 120, 32);
+        addOverhang(px(0.72f), py(0.53f), 120, 30);
+        addCave(px(0.50f), py(0.58f), 44);
+        addCave(px(0.28f), py(0.74f), 30);
+        addCave(px(0.74f), py(0.72f), 28);
     }
 
     wind_ = kWindMin + (kWindMax - kWindMin) * ((rnd() & 1023) / 1023.f);
@@ -480,26 +479,37 @@ void Game::reset(uint32_t s, bool practice, int mapId, int nTeams) {
         w.facing = team < (nTeams_ + 1) / 2 ? 1 : -1;
         w.alive = true;
         const int bandW = kW / nTeams_;
-        const int band0 = team * bandW + 32;
-        const int band1 = (team + 1) * bandW - 32;
-        const int span = std::max(40, band1 - band0);
-        w.x = (float)(band0 + (span * (slot + 1)) / (perTeam + 1));
-        w.y = (float)standY((int)w.x, kWaterY - 24);
-        w.grounded = true;
-        if (w.y >= kWaterY) {
-            for (int x = band0; x < band1; x += 6) {
-                const int sy = standY(x, kWaterY - 24);
-                if (sy < kWaterY) {
-                    w.x = (float)x;
-                    w.y = (float)sy;
-                    break;
-                }
+        const int band0 = team * bandW + 28;
+        const int band1 = (team + 1) * bandW - 28;
+        const int span = std::max(kSpawnGap, band1 - band0);
+        const int want = band0 + (span * (slot + 1)) / (perTeam + 1);
+        auto goodLand = [&](int x, int* outX, int* outY) {
+            x = clampi(x, band0, band1);
+            const int sy = standY(x, kWaterY - 24);
+            if (sy >= kWaterY - 28) return false;
+            const int sl = standY(clampi(x - 8, band0, band1), sy);
+            const int sr = standY(clampi(x + 8, band0, band1), sy);
+            if (sl >= kWaterY - 24 || sr >= kWaterY - 24) return false;
+            for (const auto& o : worms_) {
+                if (std::abs(o.x - (float)x) < (float)kSpawnGap) return false;
+            }
+            *outX = x;
+            *outY = sy;
+            return true;
+        };
+        int sx = want, sy = standY(want, kWaterY - 24);
+        bool found = goodLand(want, &sx, &sy);
+        if (!found) {
+            for (int d = 4; d < span && !found; d += 4) {
+                if (goodLand(want + d, &sx, &sy) || goodLand(want - d, &sx, &sy)) found = true;
             }
         }
-        if (w.y >= kWaterY) {
-            w.x = (float)clampi(band0 + span / 2, 32, kW - 32);
-            w.y = (float)standY((int)w.x, kWaterY - 24);
+        if (!found) {
+            for (int x = band0; x < band1 && !found; x += 4) found = goodLand(x, &sx, &sy);
         }
+        w.x = (float)sx;
+        w.y = (float)sy;
+        w.grounded = true;
         worms_.push_back(w);
     };
     for (int team = 0; team < nTeams_; team++) {
