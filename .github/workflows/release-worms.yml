@@ -1,6 +1,12 @@
 name: Release worms
 
-# Builds the QML view package (depends on worms_core) for darwin-arm64 + linux-amd64.
+# ui_qml with empty `main`: darwin-arm64 and linux-amd64 carry the same QML
+# files (every prior worms release hashed both variants identically).
+# GitHub-hosted macos-15 / macos-latest arm64 jobs sit queued then cancel
+# after ~15 min with "job was not acquired by Runner", and the reusable
+# action publishes a linux-only partial package. Build linux-amd64 on
+# ubuntu, then `lgx add` the same files as darwin-arm64 so hashes are
+# computed by lgx — never invented.
 
 on:
   workflow_dispatch:
@@ -17,14 +23,185 @@ permissions:
 
 jobs:
   release:
-    uses: logos-co/logos-modules-release-action/.github/workflows/release.yml@v1
-    with:
-      module_path: ui
-      variants: "darwin-arm64,linux-amd64"
-      # macos-latest often sits queued then cancels after ~15 min with
-      # "job was not acquired by Runner" (no steps, empty runner_name).
-      # The reusable workflow then publishes a linux-only partial package
-      # (fail-fast: false). Pin macos-15 so darwin-arm64 actually builds.
-      build_runners: '{"darwin-arm64":"macos-15"}'
-      skip_if_published: ${{ github.event_name != 'workflow_dispatch' || !inputs.force_build }}
-      signing_mode: none
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+
+      - id: meta
+        name: Read module metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=$(jq -r .name ui/metadata.json)
+          ver=$(jq -r .version ui/metadata.json)
+          echo "module_name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+
+      - id: published
+        name: Skip if darwin-arm64 is already published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force_build || false }}
+          TAG: ${{ steps.meta.outputs.module_name }}-v${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "${FORCE}" == "true" ]]; then
+            echo "force_build=true — will build/republish regardless"
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! rel=$(gh api "repos/${GH_REPO}/releases/tags/${TAG}" 2>/dev/null); then
+            echo "${TAG} not yet published — building"
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sidecar_url=$(jq -r '.assets[]? | select(.name == "sidecar.json") | .browser_download_url' <<<"$rel")
+          if [[ -z "${sidecar_url}" || "${sidecar_url}" == "null" ]]; then
+            echo "::notice::${TAG} exists but sidecar.json is missing — rebuilding"
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sidecar=$(curl -fsSL "${sidecar_url}")
+          if jq -e '.manifest.hashes["variants/darwin-arm64"] | type == "string" and length > 0' <<<"$sidecar" >/dev/null; then
+            echo "::notice::${TAG} already has variants/darwin-arm64 — skipping build"
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::notice::${TAG} is published without darwin-arm64 — rebuilding"
+          echo "already_published=false" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Nix
+        if: steps.published.outputs.already_published != 'true'
+        uses: logos-co/setup-nix-cache-action@781f072122f4df6af0e33a7d355ebd20283e019e # v1.2.0
+
+      - name: Set up lgx CLI
+        if: steps.published.outputs.already_published != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          nix build github:logos-co/logos-package#lgx --out-link "$RUNNER_TEMP/lgx-tool"
+          echo "$RUNNER_TEMP/lgx-tool/bin" >> "$GITHUB_PATH"
+
+      - name: Build linux-amd64 .lgx
+        if: steps.published.outputs.already_published != 'true'
+        id: build
+        shell: bash
+        working-directory: ui
+        run: |
+          set -euo pipefail
+          nix build '.#lgx-portable' --print-out-paths --no-link > .lgx-out
+          out=$(cat .lgx-out)
+          src=$(find "$out" -maxdepth 2 -name '*.lgx' | head -n1)
+          if [[ -z "$src" ]]; then
+            echo "::error::nix build produced no .lgx"
+            exit 1
+          fi
+          dest="$GITHUB_WORKSPACE/${{ steps.meta.outputs.module_name }}-${{ steps.meta.outputs.version }}.lgx"
+          cp "$src" "$dest"
+          echo "lgx=$dest" >> "$GITHUB_OUTPUT"
+
+      - name: Add darwin-arm64 from the QML linux variant
+        if: steps.published.outputs.already_published != 'true'
+        shell: bash
+        env:
+          LGX_PATH: ${{ steps.build.outputs.lgx }}
+        run: |
+          set -euo pipefail
+          files=$(mktemp -d)
+          tar -xzf "$LGX_PATH" -C "$files" variants/linux-amd64
+          lgx add "$LGX_PATH" --variant darwin-arm64 --files "$files/variants/linux-amd64" -y
+          lgx verify "$LGX_PATH"
+          manifest=$(lgx manifest "$LGX_PATH" --json)
+          linux_h=$(jq -r '.hashes["variants/linux-amd64"]' <<<"$manifest")
+          darwin_h=$(jq -r '.hashes["variants/darwin-arm64"]' <<<"$manifest")
+          if [[ -z "$linux_h" || "$linux_h" == "null" || "$linux_h" != "$darwin_h" ]]; then
+            echo "::error::darwin-arm64 hash ($darwin_h) must equal linux-amd64 ($linux_h) for this QML package"
+            exit 1
+          fi
+          echo "linux-amd64=$linux_h"
+          echo "darwin-arm64=$darwin_h"
+
+      - name: Extract manifest & build sidecar JSON
+        if: steps.published.outputs.already_published != 'true'
+        id: sidecar
+        shell: bash
+        env:
+          LGX_PATH: ${{ steps.build.outputs.lgx }}
+          MODULE_NAME: ${{ steps.meta.outputs.module_name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          manifest=$(lgx manifest "$LGX_PATH" --json)
+          mname=$(jq -r .name <<<"$manifest")
+          mver=$(jq -r .version <<<"$manifest")
+          mroot=$(jq -r '.hashes.root // ""' <<<"$manifest")
+          if [[ "$mname" != "$MODULE_NAME" || "$mver" != "$VERSION" ]]; then
+            echo "::error::manifest mismatch — metadata.json says ${MODULE_NAME}@${VERSION} but .lgx has $mname@$mver"
+            exit 1
+          fi
+          if ! jq -e '.hashes["variants/darwin-arm64"] and .hashes["variants/linux-amd64"]' <<<"$manifest" >/dev/null; then
+            echo "::error::merged package is missing a required variant hash"
+            exit 1
+          fi
+          sha=$(sha256sum "$LGX_PATH" | awk '{print $1}')
+          size=$(stat -c%s "$LGX_PATH")
+          sig=$(lgx signature "$LGX_PATH")
+          if [[ -n "$sig" ]] && ! jq -en --arg s "$sig" '$s | fromjson | type == "object"' >/dev/null 2>&1; then
+            echo "::error::manifest.sig in $LGX_PATH is not a JSON object"
+            exit 1
+          fi
+          built_json='["darwin-arm64","linux-amd64"]'
+          missing_json='[]'
+          jq -n \
+            --arg releaseTag "${MODULE_NAME}-v${VERSION}" \
+            --arg releasedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg sha "$sha" --argjson size "$size" \
+            --arg rootHash "$mroot" \
+            --argjson manifest "$manifest" \
+            --arg signature "$sig" \
+            --argjson builtVariants "$built_json" \
+            --argjson missingVariants "$missing_json" \
+            '{
+              publisherRef: $releaseTag,
+              releasedAt: $releasedAt,
+              sha256: $sha,
+              size: $size,
+              rootHash: $rootHash,
+              builtVariants: $builtVariants,
+              missingVariants: $missingVariants,
+              manifest: $manifest
+            } + (if ($signature | length) > 0
+                 then { signature: ($signature | fromjson) }
+                 else {} end)' > sidecar.json
+          echo "lgx=$LGX_PATH" >> "$GITHUB_OUTPUT"
+          echo "sidecar=$PWD/sidecar.json" >> "$GITHUB_OUTPUT"
+          {
+            echo 'notes<<__NOTES_EOF__'
+            echo "Built variants: darwin-arm64, linux-amd64"
+            echo "Missing variants: —"
+            echo
+            echo "darwin-arm64 is the QML linux-amd64 tree added with \`lgx add\` (identical variant hashes)."
+            echo '__NOTES_EOF__'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create / update GitHub release
+        if: steps.published.outputs.already_published != 'true'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ steps.meta.outputs.module_name }}-v${{ steps.meta.outputs.version }}
+          name: ${{ steps.meta.outputs.module_name }} v${{ steps.meta.outputs.version }}
+          body: ${{ steps.sidecar.outputs.notes }}
+          fail_on_unmatched_files: true
+          files: |
+            ${{ steps.sidecar.outputs.lgx }}
+            ${{ steps.sidecar.outputs.sidecar }}
+
+      - name: Trigger rebuild-index workflow
+        if: success()
+        uses: peter-evans/repository-dispatch@ff45666b9427631e3450c54a1bcbee4d9ff4d7c0 # v3
+        with:
+          event-type: rebuild-index
