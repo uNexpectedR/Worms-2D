@@ -101,7 +101,9 @@ jobs:
             exit 1
           fi
           dest="$GITHUB_WORKSPACE/${{ steps.meta.outputs.module_name }}-${{ steps.meta.outputs.version }}.lgx"
+          # Nix store files are 0444; lgx add rewrites the package in place.
           cp "$src" "$dest"
+          chmod u+w "$dest"
           echo "lgx=$dest" >> "$GITHUB_OUTPUT"
 
       - name: Add darwin-arm64 from the QML linux variant
