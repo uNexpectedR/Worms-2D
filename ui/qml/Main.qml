@@ -12,8 +12,8 @@ GameShell {
     focus: true
     coreName: "worms_core"
     title: "Worms"
-    blurb: "1P vs AI, 2P or 4P hot-seat on one keyboard, or an Online Match on a Logos Delivery room. Hold fire to charge."
-    help: "←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle · 1 Bazooka 2 Grenade 3 Shotgun 4 Punch 5 Airstrike 6 Holy · drag pan · +/− zoom · P pause · Esc give up"
+    blurb: "1P vs AI or 2P hot-seat on one keyboard, or an Online Match (Red vs Blue) on a Logos Delivery room. Space always fires. Hold fire to charge."
+    help: "←→/AD walk · ↑↓ aim · Space or FIRE charge/fire · Tab cycle · 1 Bazooka 2 Grenade 3 Shotgun 4 Punch 5 Airstrike 6 Holy · drag pan · Z/X or wheel or Zoom +/− · P pause · Esc give up"
     panelWidth: 280
     wonText: function (f) {
         return root.teamName(f && f.winningTeam) + " wins"
@@ -49,25 +49,28 @@ GameShell {
     property int onlineTeam: -1
     property int pickMap: -1
     property real camZoom: 1.7
-    property real camLookX: 960
-    property real camLookY: 400
+    property real camLookX: 1280
+    property real camLookY: 520
     property bool camFollow: true
     property real panLastX: 0
     property real panLastY: 0
     property var mapNames: ["Hills", "Islands", "Cliffs", "Cavern", "Mesa"]
-    property var mapLevels: [3, 3, 4, 5, 4]
+    property var mapLevels: [4, 4, 5, 6, 5]
     property var mapChoices: ["Random", "Hills", "Islands", "Cliffs", "Cavern", "Mesa"]
+    function keepPlayFocus() { root.forceActiveFocus() }
     function zoomIn() {
         root.camZoom = Math.min(2.8, Math.round((root.camZoom + 0.25) * 100) / 100)
+        root.keepPlayFocus()
         scr.requestPaint()
     }
     function zoomOut() {
         root.camZoom = Math.max(0.45, Math.round((root.camZoom - 0.25) * 100) / 100)
+        root.keepPlayFocus()
         scr.requestPaint()
     }
     function resetCam() {
-        root.camLookX = 960
-        root.camLookY = 400
+        root.camLookX = 1280
+        root.camLookY = 520
         root.camFollow = true
         root.camZoom = 1.7
     }
@@ -102,19 +105,26 @@ GameShell {
     function startOnline(team) {
         const code = (roomCode.text || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32)
         if (!code) { root.message = "Need a room code."; return }
-        const t = Math.max(0, Math.min(3, team | 0))
+        const t = Math.max(0, Math.min(1, team | 0))
         root.onlineTeam = t
         root.showOnline = false
-        root.startWith({ room: code, team: t, teams: 4, map: root.mapPayload() })
+        root.startWith({ room: code, team: t, teams: 2, map: root.mapPayload() })
     }
-    onActiveFocusChanged: if (!activeFocus) { kLeft = kRight = kUp = kDown = kFire = false; kWeapon = false }
+    property bool firePadDown: false
+    onActiveFocusChanged: if (!activeFocus) {
+        kLeft = kRight = kUp = kDown = false
+        kWeapon = false
+        if (!root.firePadDown) kFire = false
+    }
     function key(e, down) {
         const k = e.key
         if (k === Qt.Key_Left || k === Qt.Key_A) root.kLeft = down
         else if (k === Qt.Key_Right || k === Qt.Key_D) root.kRight = down
         else if (k === Qt.Key_Up || k === Qt.Key_W) root.kUp = down
         else if (k === Qt.Key_Down || k === Qt.Key_S) root.kDown = down
-        else if (k === Qt.Key_Space) root.kFire = down
+        else if (k === Qt.Key_Space) { root.kFire = down; return true }
+        else if (k === Qt.Key_Z) { if (down) { if (e.modifiers & Qt.ShiftModifier) root.zoomOut(); else root.zoomIn() }; return true }
+        else if (k === Qt.Key_X) { if (down) root.zoomOut(); return true }
         else if (k === Qt.Key_Q || k === Qt.Key_1) { if (down) root.kWeapon = 0; else if (root.kWeapon === 0) root.kWeapon = false }
         else if (k === Qt.Key_E || k === Qt.Key_2) { if (down) root.kWeapon = 1; else if (root.kWeapon === 1) root.kWeapon = false }
         else if (k === Qt.Key_3) { if (down) root.kWeapon = 2; else if (root.kWeapon === 2) root.kWeapon = false }
@@ -598,7 +608,7 @@ GameShell {
         const wep = f.weapon || 0
         const team = teamTint(w.team)
         const hs = f.heights || []
-        const waterY = (f.height || 720) - 16
+        const waterY = (f.height || 960) - 16
         const power = f.charging ? Math.max(0.1, Math.min(1, f.chargePower || 0.1)) : 0.55
         const speed = 7.5 + 15 * power
         const gravity = 0.20
@@ -657,7 +667,7 @@ GameShell {
         }
         if (wep === 4) {
             let tx = w.x + facing * 180 * ca
-            tx = Math.max(24, Math.min((f.width || 1920) - 24, tx))
+            tx = Math.max(24, Math.min((f.width || 2560) - 24, tx))
             ctx.strokeStyle = team
             ctx.setLineDash([4, 4])
             ctx.lineWidth = 1.4
@@ -714,8 +724,8 @@ GameShell {
         ctx.fillRect(0, y, W, 32)
         ctx.fillStyle = "#80ffffff"
         ctx.fillRect(0, y, W, 1)
-        const teams = Math.max(2, Math.min(4, f.nTeams || 2))
-        const barW = teams >= 4 ? 56 : 132
+        const teams = 2
+        const barW = 132
         for (let t = 0; t < teams; t++) {
             const x = 8 + t * (barW + 6)
             const max = Math.max(1, (n[t] || 0) * 100)
@@ -794,8 +804,8 @@ GameShell {
                 ctx.fillRect(0, 0, width, height)
                 return
             }
-            const W = (f.width || (f.stage && f.stage.w) || 1920)
-            const H = (f.height || (f.stage && f.stage.h) || 720)
+            const W = (f.width || (f.stage && f.stage.w) || 2560)
+            const H = (f.height || (f.stage && f.stage.h) || 960)
             const pal = root.themeFor(f)
             ctx.fillStyle = pal.sky[0]
             ctx.fillRect(0, 0, width, height)
@@ -922,12 +932,13 @@ GameShell {
                 root.camFollow = false
                 root.panLastX = mouse.x
                 root.panLastY = mouse.y
+                root.keepPlayFocus()
             }
             onPositionChanged: {
                 if (!pressed) return
                 const f = root.fr || root.info
-                const W = (f && (f.width || (f.stage && f.stage.w))) || 1920
-                const H = (f && (f.height || (f.stage && f.stage.h))) || 720
+                const W = (f && (f.width || (f.stage && f.stage.w))) || 2560
+                const H = (f && (f.height || (f.stage && f.stage.h))) || 960
                 const fit = Math.min(scr.width / W, scr.height / H)
                 const sc = Math.max(0.05, fit * root.camZoom)
                 root.camLookX -= (mouse.x - root.panLastX) / sc
@@ -940,9 +951,54 @@ GameShell {
                 root.camFollow = true
                 scr.requestPaint()
             }
+            onWheel: function (w) {
+                if (w.angleDelta.y > 0) root.zoomIn()
+                else if (w.angleDelta.y < 0) root.zoomOut()
+                w.accepted = true
+            }
         }
     }
 
+    // FIRE is a pad (not a Button) so Space never activates zoom. Zoom uses Z / wheel / these pads.
+    Rectangle {
+        visible: root.screen === "play" || root.screen === "over"
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 8
+        z: 25
+        width: 112
+        height: 48
+        radius: 8
+        color: root.kFire ? "#c0392b" : "#e74c3c"
+        border.color: "#ffe082"
+        border.width: 2
+        Text {
+            anchors.centerIn: parent
+            color: "#fff8e0"
+            font.pixelSize: 18
+            font.bold: true
+            text: root.kFire ? "FIRING" : "FIRE"
+        }
+        MouseArea {
+            anchors.fill: parent
+            preventStealing: true
+            onPressed: { root.firePadDown = true; root.kFire = true; root.keepPlayFocus() }
+            onReleased: { root.firePadDown = false; root.kFire = false; root.keepPlayFocus() }
+            onCanceled: { root.firePadDown = false; root.kFire = false }
+        }
+    }
+    Text {
+        visible: root.screen === "play"
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 8
+        anchors.bottomMargin: 60
+        z: 25
+        color: "#f0f6f0"
+        font.pixelSize: 11
+        font.bold: true
+        text: "Space always fires"
+    }
     Row {
         visible: root.screen === "play" || root.screen === "over"
         anchors.right: parent.right
@@ -950,9 +1006,17 @@ GameShell {
         anchors.margins: 8
         z: 25
         spacing: 6
-        LogosButton {
-            text: "−"
-            onClicked: root.zoomOut()
+        Rectangle {
+            width: 40
+            height: 36
+            radius: 6
+            color: "#2a332d"
+            border.color: "#7ec86a"
+            Text { anchors.centerIn: parent; color: "#f0f6f0"; font.pixelSize: 18; font.bold: true; text: "−" }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.zoomOut()
+            }
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
@@ -961,9 +1025,23 @@ GameShell {
             font.bold: true
             text: Math.round(root.camZoom * 100) + "%"
         }
-        LogosButton {
-            text: "+"
-            onClicked: root.zoomIn()
+        Rectangle {
+            width: 40
+            height: 36
+            radius: 6
+            color: "#2a332d"
+            border.color: "#7ec86a"
+            Text { anchors.centerIn: parent; color: "#f0f6f0"; font.pixelSize: 18; font.bold: true; text: "+" }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.zoomIn()
+            }
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            color: "#c8d8c8"
+            font.pixelSize: 10
+            text: "Z / wheel"
         }
     }
 
@@ -991,7 +1069,7 @@ GameShell {
                 font.bold: true
                 text: {
                     const t = root.fr && root.fr.winningTeam
-                    if (t === 0 || t === 1 || t === 2 || t === 3) return root.teamName(t) + " wins"
+                    if (t === 0 || t === 1) return root.teamName(t) + " wins"
                     return (root.fr && root.fr.why) ? root.fr.why : "Match over"
                 }
             }
@@ -1015,7 +1093,7 @@ GameShell {
     }
 
     // Covers GameShell's stock Play/Practice start (stage is hidden on "start").
-    // 1P / 2P use GameShell.start; Online calls newGame({room,team}) without editing GameShell.qml.
+    // 1P / 2P / Online. Online calls newGame({room,team}) without editing GameShell.qml.
     Item {
         id: modeOverlay
         parent: root
@@ -1066,7 +1144,7 @@ GameShell {
                     horizontalAlignment: Text.AlignHCenter
                     color: "#e8efe9"
                     font.pixelSize: 13
-                    text: root.screen === "starting" ? "Starting…" : (root.message ? root.message : "Pick a map, then a mode. 1P and 2P stay two teams. 4P and Online are Red/Blue/Green/Yellow.")
+                    text: root.screen === "starting" ? "Starting…" : (root.message ? root.message : "Pick a map, then a mode. 1P vs AI, 2P hot-seat, or Online Red vs Blue.")
                 }
                 Rectangle {
                     width: parent.width
@@ -1146,11 +1224,6 @@ GameShell {
                                 onClicked: { root.showOnline = false; root.onlineTeam = -1; root.startWith({ map: root.mapPayload() }) }
                             }
                             LogosButton {
-                                text: "4P Hot-Seat"
-                                enabled: root.screen === "start"
-                                onClicked: { root.showOnline = false; root.onlineTeam = -1; root.startWith({ teams: 4, map: root.mapPayload() }) }
-                            }
-                            LogosButton {
                                 text: "Online Match"
                                 enabled: root.screen === "start"
                                 onClicked: root.showOnline = true
@@ -1174,7 +1247,7 @@ GameShell {
                                 color: "#c8d4cc"
                                 font.pixelSize: 12
                                 horizontalAlignment: Text.AlignHCenter
-                                text: "Same room code, join as one of four colors. Needs delivery_module. 1P and 2P stay local."
+                                text: "Same room code, join as Red or Blue. Needs delivery_module. 1P and 2P stay local."
                             }
                             Flow {
                                 width: parent.width
@@ -1188,16 +1261,6 @@ GameShell {
                                     text: "Join as Blue"
                                     enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
                                     onClicked: root.startOnline(1)
-                                }
-                                LogosButton {
-                                    text: "Join as Green"
-                                    enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
-                                    onClicked: root.startOnline(2)
-                                }
-                                LogosButton {
-                                    text: "Join as Yellow"
-                                    enabled: root.screen === "start" && roomCode.text.replace(/[^A-Za-z0-9_-]/g, "").length > 0
-                                    onClicked: root.startOnline(3)
                                 }
                             }
                         }

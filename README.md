@@ -37,7 +37,7 @@ https://raw.githubusercontent.com/uNexpectedR/Worms-2D/main/logos-repo.json
 
 `indexUrl` is the rolling GitHub `index` release (schemaVersion 2), same as logos-tower. `worms_core` 0.1.5 includes `darwin-arm64` (`worms_core_plugin.dylib`) and `linux-amd64` (`worms_core_plugin.so`) from `lgx merge` of per-platform `nix build '.#lgx-portable'`. `trustedSigners` is empty. Online Match needs `delivery_module` (>= 0.4.0) on the host.
 
-## Modes (1P / 2P / 4P / Online)
+## Modes (1P / 2P / Online)
 
 The start overlay in `ui/qml/Main.qml` (covers GameShell's Play/Practice):
 
@@ -45,14 +45,13 @@ The start overlay in `ui/qml/Main.qml` (covers GameShell's Play/Practice):
 | --- | --- | --- |
 | 1P vs AI | `GameShell.start(true)` → `newGame({"practice":true})` | Team 1 is the local AI |
 | 2P Hot-Seat | `GameShell.start(false)` → `newGame({})` | Teams 0–1, one keyboard |
-| 4P Hot-Seat | `newGame({"teams":4})` | Teams 0–3 FFA (Red/Blue/Green/Yellow), one keyboard |
-| Online Match (Room Code) | `newGame({"room","team":0–3,"teams":4,"seed"?})` then `frame` | Local team on Delivery topic `/gk-worms/1/room/{code}/json`; remote bits applied in Host |
+| Online Match (Room Code) | `newGame({"room","team":0–1,"teams":2,"seed"?})` then `frame` | Local team on Delivery topic `/gk-worms/1/room/{code}/json`; remote bits applied in Host |
 
-See [docs/online-room.md](docs/online-room.md). Join as Red, Blue, Green, or Yellow with the same room code. `GameShell.qml` is not edited.
+See [docs/online-room.md](docs/online-room.md). Join as Red or Blue with the same room code. `teams:4` / `players:4` clamp to two teams. `GameShell.qml` is not edited.
 
 ## CMake smoke (`g++-13`, no Nix / no Qt)
 
-Standalone Host + `worms_host_smoke` (bazooka crater, 2-player until `over=1`, 4-player FFA, practice AI fire). Glue also compiles against a stub `LogosModuleContext`.
+Standalone Host + `worms_host_smoke` (bazooka crater, 2-player until `over=1`, `teams:4` clamp, practice AI fire). Glue also compiles against a stub `LogosModuleContext`.
 
 ```bash
 cmake -S core -B /tmp/worms-core-build -DCMAKE_CXX_COMPILER=/usr/bin/g++-13
@@ -69,11 +68,11 @@ Gamekit has no create/join lobby. Two humans share one keyboard. GameShell `star
 | Play (hot-seat) | `"{}"` | Team 0 Red and Team 1 Blue, same keyboard |
 | Practice | `'{"practice":true}'` | Team 1 is a simple AI (aims at nearest Team 0 worm and fires). Human move/fire is ignored on the AI turn. Practice cannot be posted or claimed. |
 
-Turns last 20–30 s at 30 Hz. After a shot settles or the timer hits 0, the next living team plays. Match over: `over:true` plus `winningTeam` (0–3) when only one team still has HP; `won` is true for a decisive match. Rematch is GameShell `start(false)` → `newGame("{}")`.
+Turns last 20–30 s at 30 Hz. After a shot settles or the timer hits 0, the next living team plays. Match over: `over:true` plus `winningTeam` (0 or 1) when only one team still has HP; `won` is true for a decisive match. Rematch is GameShell `start(false)` → `newGame("{}")`.
 
-Controls (from the view): ←→/AD walk · ↑↓ aim · Space charge/fire · Tab cycle weapons · 1 Bazooka (wind) · 2 Grenade (bounce+fuse) · 3 Shotgun · 4 Fire Punch · 5 Air Strike · 6 Holy Grenade · drag the map to pan · double-click to follow the active worm · +/− zoom · P pause · Esc give up.
+Controls (from the view): ←→/AD walk · ↑↓ aim · **Space always fires** (or hold the on-screen FIRE pad to charge) · Tab cycle weapons · 1 Bazooka (wind) · 2 Grenade (bounce+fuse) · 3 Shotgun · 4 Fire Punch · 5 Air Strike · 6 Holy Grenade · drag the map to pan · double-click to follow the active worm · **Z / mouse wheel / Zoom +/−** (zoom pads do not steal Space) · P pause · Esc give up.
 
-Five maps (Hills, Islands, Cliffs, Cavern, Mesa) or Random on a **1920×720** battlefield with 3–5 stacked levels, floating ledges, and cave pockets. `newGame` accepts `"map":0–4` or `"map":"random"`. Overlay groups map pick and play modes. Default view is zoomed in on the active worm; zoom out to see the whole island, drag to pan.
+Five maps (Hills, Islands, Cliffs, Cavern, Mesa) or Random on a **2560×960** battlefield with 4–6 stacked levels, islands, caves, and overhangs. `newGame` accepts `"map":0–4` or `"map":"random"`. Overlay groups map pick and play modes. Default view is zoomed in on the active worm; zoom out to see the whole island, drag to pan.
 
 ## GameShell is gamekit-compatible
 
