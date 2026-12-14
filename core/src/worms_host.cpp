@@ -93,7 +93,7 @@ std::string Host::newGame(const std::string& optionsJson) {
             return err(why.empty() ? "delivery join failed" : why);
         }
         room_ = room;
-        const int nTeams = parseTeams(optionsJson, 4);
+        const int nTeams = parseTeams(optionsJson, 2);
         localTeam_ = jsonInt(optionsJson, "team", 0);
         if (localTeam_ < 0) localTeam_ = 0;
         if (localTeam_ >= nTeams) localTeam_ = nTeams - 1;

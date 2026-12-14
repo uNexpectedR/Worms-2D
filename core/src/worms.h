@@ -9,8 +9,8 @@
 namespace worms {
 
 constexpr int kTickHz = 30;
-constexpr int kW = 1920;  // classic Worms battlefield width
-constexpr int kH = 720;
+constexpr int kW = 2560;  // wide Worms-like battlefield (islands, caves, overhangs)
+constexpr int kH = 960;
 constexpr int kWaterY = kH - 16;
 constexpr int kCraterR = 32;
 constexpr int kHp = 100;
@@ -38,7 +38,7 @@ constexpr int kFirePunch = 3;
 constexpr int kAirStrike = 4;
 constexpr int kHolyGrenade = 5;
 constexpr int kNMaps = 5;
-constexpr int kNTeams = 4;
+constexpr int kNTeams = 2;  // 1P practice and 2P hot-seat / online only
 
 // JSON {left,right,up,down,fire,weapon} -> bits. weapon true = cycle; 0–5 = set.
 constexpr int kNone = 0;

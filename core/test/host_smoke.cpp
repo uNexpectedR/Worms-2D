@@ -1,7 +1,8 @@
 // GameShell contract: newGame then frame(gameId, inputFn JSON).
 // 1) bazooka crater + /tmp/worms-gameplay.ppm
 // 2) 2-player {} until over=1 (walk Blue into water; Red ends turns with a shot)
-// 3) practice {"practice":true}: Team 1 AI fires; human fire on AI turn is ignored
+// 3) teams:4 / players:4 clamp to two teams
+// 4) practice {"practice":true}: Team 1 AI fires; human fire on AI turn is ignored
 #include "worms_host.h"
 
 #include <cmath>
@@ -130,6 +131,7 @@ int main(int argc, char** argv) {
         std::cerr << "heights " << heights0.size() << "\n";
         return 1;
     }
+    const int caves0 = (int)parseObjects(arrayOf(ng, "craters")).size();
     const int t0 = fieldInt(ng, "turnTimer");
     if (t0 < 20 * 30 || t0 > 30 * 30) {
         std::cerr << "turnTimer " << t0 << " not in 20–30s at 30 Hz\n";
@@ -159,12 +161,13 @@ int main(int argc, char** argv) {
         if (!play(keys(false, false, false, false, false))) return 1;
         if (last.find("\"active\":true") != std::string::npos) sawProj = true;
         const auto cr = parseObjects(arrayOf(last, "craters"));
-        if (!cr.empty()) break;
+        if ((int)cr.size() > caves0) break;
     }
     const auto craters = parseObjects(arrayOf(last, "craters"));
     const auto worms = parseObjects(arrayOf(last, "worms"));
-    if (craters.empty()) {
-        std::cerr << "no crater after bazooka. tick=" << field(last, "tick")
+    if ((int)craters.size() <= caves0) {
+        std::cerr << "bazooka should add a crater (caves=" << caves0
+                  << " after=" << craters.size() << "). tick=" << field(last, "tick")
                   << " proj=" << arrayOf(last, "proj") << " wait=" << wait << "\n";
         std::cerr << last.substr(0, 400) << "\n";
         return 1;
@@ -383,101 +386,38 @@ int main(int argc, char** argv) {
     std::cout << "postScore ok score=" << field(posted, "score") << "\n";
     host->abandon(id2);
 
-    // ── 4-player FFA: newGame teams:4. Cycle 0–3, then shotgun-suicide everyone but Red.
+    // ── Four-player is gone: teams:4 / players:4 clamp to two teams.
     const std::string ng4 = host->newGame("{\"teams\":4,\"seed\":21}");
     if (ng4.find("\"ok\":true") == std::string::npos || fieldTrue(ng4, "practice")) {
-        std::cerr << "4p newGame " << ng4.substr(0, 180) << "\n";
+        std::cerr << "teams4 newGame " << ng4.substr(0, 180) << "\n";
         return 1;
     }
-    if (fieldInt(ng4, "nTeams") != 4) {
-        std::cerr << "4p nTeams " << fieldInt(ng4, "nTeams") << "\n";
+    if (fieldInt(ng4, "nTeams") != 2) {
+        std::cerr << "teams:4 must clamp to nTeams=2, got " << fieldInt(ng4, "nTeams") << "\n";
         return 1;
     }
     {
-        bool seenT[4] = {};
-        int nW = 0;
+        bool seenT[2] = {};
+        int nW = 0, bad = 0;
         for (const auto& w : parseObjects(arrayOf(ng4, "worms"))) {
             const int t = fieldInt(w.raw, "team");
-            if (t >= 0 && t < 4) seenT[t] = true;
+            if (t == 0 || t == 1) seenT[t] = true;
+            else bad++;
             nW++;
         }
-        if (nW != 4 || !seenT[0] || !seenT[1] || !seenT[2] || !seenT[3]) {
-            std::cerr << "4p expected one worm per team, n=" << nW << "\n";
+        if (nW < 4 || nW > 6 || !seenT[0] || !seenT[1] || bad) {
+            std::cerr << "teams:4 should spawn 2P (2–3 each), n=" << nW << " bad=" << bad << "\n";
             return 1;
         }
     }
-    const std::string id4 = field(ng4, "gameId");
-    last = ng4;
-    auto play4 = [&](const std::string& in) {
-        last = host->frame(id4, in);
-        return last.find("\"ok\":true") != std::string::npos;
-    };
-    bool saw[4] = {};
-    charge = 0;
-    firing = false;
-    ticks = 0;
-    while (!fieldTrue(last, "over") && ticks < cap) {
-        ticks++;
-        const int team = fieldInt(last, "activeTeam");
-        if (team >= 0 && team < 4) saw[team] = true;
-        const bool charging = fieldTrue(last, "charging");
-        const bool proj = last.find("\"proj\":{\"active\":true") != std::string::npos;
-        double aim = 0;
-        const int aid = fieldInt(last, "activeWorm");
-        for (const auto& w : parseObjects(arrayOf(last, "worms"))) {
-            if (fieldInt(w.raw, "id") == aid) { aim = fieldNum(w.raw, "aim"); break; }
-        }
-        if (proj) {
-            if (!play4(keys(false, false, false, false, false, -1, team))) return 1;
-            firing = false;
-            charge = 0;
-            continue;
-        }
-        if (team != 0) {
-            if (fieldInt(last, "weapon") != 2) {
-                if (!play4(keys(false, false, false, false, false, 2, team))) return 1;
-                continue;
-            }
-            if (aim > -1.4) {
-                if (!play4(keys(false, false, false, true, false, 2, team))) return 1;
-                continue;
-            }
-            if (!play4(keys(false, false, false, false, true, 2, team))) return 1;
-            if (!play4(keys(false, false, false, false, false, 2, team))) return 1;
-            firing = false;
-            charge = 0;
-            continue;
-        }
-        if (!charging && aim < 1.2) {
-            if (!play4(keys(false, false, true, false, false, 0, 0))) return 1;
-            continue;
-        }
-        if (!charging && !firing) {
-            if (!play4(keys(false, false, false, false, true, 0, 0))) return 1;
-            firing = true;
-            charge = 1;
-            continue;
-        }
-        if (charging && charge < 8) {
-            if (!play4(keys(false, false, false, false, true, 0, 0))) return 1;
-            charge++;
-            continue;
-        }
-        if (!play4(keys(false, false, false, false, false, 0, 0))) return 1;
-        firing = false;
-        charge = 0;
-    }
-    if (!fieldTrue(last, "over") || fieldInt(last, "winningTeam") != 0) {
-        std::cerr << "4p expected Red win over=true, last why=" << field(last, "why")
-                  << " winningTeam=" << fieldInt(last, "winningTeam") << " ticks=" << ticks << "\n";
+    host->abandon(field(ng4, "gameId"));
+    const std::string ngP4 = host->newGame("{\"players\":4,\"seed\":22}");
+    if (fieldInt(ngP4, "nTeams") != 2) {
+        std::cerr << "players:4 must clamp to nTeams=2, got " << fieldInt(ngP4, "nTeams") << "\n";
         return 1;
     }
-    if (!saw[0] || !saw[1] || !saw[2] || !saw[3]) {
-        std::cerr << "4p never cycled all teams saw=" << saw[0] << saw[1] << saw[2] << saw[3] << "\n";
-        return 1;
-    }
-    std::cout << "4p over=1 winningTeam=0 ticks=" << ticks << " why=" << field(last, "why") << "\n";
-    host->abandon(id4);
+    host->abandon(field(ngP4, "gameId"));
+    std::cout << "teams:4 and players:4 clamp to 2P nTeams=2\n";
 
     // ── Practice: Team 1 AI aims at nearest Team 0 worm and fires.
     const std::string ngp = host->newGame("{\"practice\":true,\"seed\":11}");
@@ -590,7 +530,7 @@ int main(int argc, char** argv) {
         std::cerr << "room fields " << ngR.substr(0, 240) << "\n";
         return 1;
     }
-    if (fieldInt(ngR, "nTeams") != 4) {
+    if (fieldInt(ngR, "nTeams") != 2) {
         std::cerr << "room default nTeams " << fieldInt(ngR, "nTeams") << "\n";
         return 1;
     }
@@ -648,26 +588,31 @@ int main(int argc, char** argv) {
         auto* f2 = new FakeRoom();
         auto n2 = std::unique_ptr<worms::RoomNet>(f2);
         auto h2 = worms::makeHost(std::move(n2));
-        const std::string ng2r = h2->newGame("{\"room\":\"alpha-1\",\"team\":2,\"teams\":4}");
-        if (ng2r.find("\"ok\":true") == std::string::npos || fieldInt(ng2r, "localTeam") != 2) {
-            std::cerr << "team2 newGame " << ng2r.substr(0, 180) << "\n";
+        const std::string ng2r = h2->newGame("{\"room\":\"alpha-1\",\"team\":3,\"teams\":4}");
+        if (ng2r.find("\"ok\":true") == std::string::npos || fieldInt(ng2r, "localTeam") != 1) {
+            std::cerr << "out-of-range team must clamp to Blue, got "
+                      << ng2r.substr(0, 180) << "\n";
+            return 1;
+        }
+        if (fieldInt(ng2r, "nTeams") != 2) {
+            std::cerr << "room teams:4 must clamp to 2\n";
             return 1;
         }
         const std::string id2r = field(ng2r, "gameId");
         last = ng2r;
         const int t0 = fieldInt(last, "tick");
-        last = h2->frame(id2r, keys(false, false, false, false, false, -1, 2));
+        last = h2->frame(id2r, keys(false, false, false, false, false, -1, 1));
         if (fieldInt(last, "tick") != t0) {
-            std::cerr << "team2 must wait without bits\n";
+            std::cerr << "clamped Blue must wait without bits\n";
             return 1;
         }
         f2->inject(t0, 0, 0, roomSeed);
-        last = h2->frame(id2r, keys(false, false, false, false, false, -1, 2));
+        last = h2->frame(id2r, keys(false, false, false, false, false, -1, 1));
         if (fieldInt(last, "tick") != t0 + 1) {
-            std::cerr << "team2 remote bits should step\n";
+            std::cerr << "clamped Blue remote bits should step\n";
             return 1;
         }
-        std::cout << "room team 2 lockstep ok\n";
+        std::cout << "room team clamp+lockstep ok\n";
         return 0;
     };
     if (online2() != 0) return 1;
@@ -686,29 +631,41 @@ int main(int argc, char** argv) {
         return 1;
     }
     const std::string idM = field(ngM, "gameId");
+    const int isleCaves = (int)parseObjects(arrayOf(ngM, "craters")).size();
     last = host->frame(idM, keys(false, false, false, false, true, 2, 0));
     last = host->frame(idM, keys(false, false, false, false, false, 2, 0));
-    if (parseObjects(arrayOf(last, "craters")).empty() && last.find("\"weapon\":2") == std::string::npos) {
+    const int isleAfter = (int)parseObjects(arrayOf(last, "craters")).size();
+    if (isleAfter <= isleCaves && last.find("\"weapon\":2") == std::string::npos) {
         std::cerr << "shotgun tap should fire, last=" << last.substr(0, 220) << "\n";
+        return 1;
+    }
+    if (isleAfter <= isleCaves) {
+        std::cerr << "shotgun should punch extra craters, caves=" << isleCaves
+                  << " after=" << isleAfter << "\n";
         return 1;
     }
     std::cout << "map islands diff=" << diff << " shotgun weapon=" << fieldInt(last, "weapon")
               << " craters=" << parseObjects(arrayOf(last, "craters")).size() << "\n";
 
     const std::string ngC = host->newGame("{\"practice\":true,\"seed\":7,\"map\":3}");
-    if (fieldInt(ngC, "nLevels") != 5 || parseObjects(arrayOf(ngC, "ledges")).size() < 8) {
-        std::cerr << "cavern should be 5 levels with ledges, nLevels=" << fieldInt(ngC, "nLevels")
+    if (fieldInt(ngC, "nLevels") != 6 || parseObjects(arrayOf(ngC, "ledges")).size() < 12) {
+        std::cerr << "cavern should be 6 levels with ledges, nLevels=" << fieldInt(ngC, "nLevels")
                   << " ledges=" << parseObjects(arrayOf(ngC, "ledges")).size() << "\n";
         return 1;
     }
+    if (parseObjects(arrayOf(ngC, "craters")).size() < 5) {
+        std::cerr << "cavern should have cave/overhang pockets, craters="
+                  << parseObjects(arrayOf(ngC, "craters")).size() << "\n";
+        return 1;
+    }
     const std::string ngCl = host->newGame("{\"practice\":true,\"seed\":7,\"map\":2}");
-    if (fieldInt(ngCl, "nLevels") != 4) {
+    if (fieldInt(ngCl, "nLevels") != 5) {
         std::cerr << "cliffs nLevels " << fieldInt(ngCl, "nLevels") << "\n";
         return 1;
     }
     int sea = 0;
     for (int h : hIsle) if (h >= worms::kWaterY - 8) sea++;
-    if (sea < 80) {
+    if (sea < 200) {
         std::cerr << "islands should have water gaps, seaCols=" << sea << "\n";
         return 1;
     }
